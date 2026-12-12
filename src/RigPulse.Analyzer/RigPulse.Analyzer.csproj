@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-RigPulse.Analyzer-7025ee7f-50e6-4bfa-b32d-cb576f36a1f8</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RigPulse.Core\RigPulse.Core.csproj" />
+    <ProjectReference Include="..\RigPulse.Data\RigPulse.Data.csproj" />
+  </ItemGroup>
+</Project>

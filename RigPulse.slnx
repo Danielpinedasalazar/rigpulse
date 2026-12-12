@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RigPulse.Analyzer/RigPulse.Analyzer.csproj" />
+    <Project Path="src/RigPulse.Api/RigPulse.Api.csproj" />
+    <Project Path="src/RigPulse.Core/RigPulse.Core.csproj" />
+    <Project Path="src/RigPulse.Data/RigPulse.Data.csproj" />
+    <Project Path="src/RigPulse.Simulator/RigPulse.Simulator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RigPulse.Tests/RigPulse.Tests.csproj" />
+  </Folder>
+</Solution>

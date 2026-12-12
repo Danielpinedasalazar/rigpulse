@@ -1,0 +1,6 @@
+@RigPulse.Api_HostAddress = http://localhost:5195
+
+GET {{RigPulse.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
