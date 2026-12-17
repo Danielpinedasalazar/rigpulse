@@ -8,13 +8,15 @@ namespace RigPulse.Data;
 public class RigPulseDbContext(DbContextOptions<RigPulseDbContext> options) : DbContext(options)
 {
     // DbSet = one table.
-    // Set<Reading> = "give me the table of readings
+    // Set<Reading>() = "when someone asks for it, ask EF for that table"
     public DbSet<Equipment> Equipments => Set<Equipment>();
     public DbSet<Run> Runs => Set<Run>();
     public DbSet<Reading> Readings => Set<Reading>();
     public DbSet<Alert> Alerts => Set<Alert>();
 
-    // EF calls this once, to ask for exra rules about the table
+    // OnModelCreating: EF calls this once, to ask for exra rules about the table
+    // protected: only this class and its children can use it
+    // ModelBuilder: is a tool for giving EF rules
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Reading>(reading =>     // rules for the readings table
@@ -35,7 +37,8 @@ public class RigPulseDbContext(DbContextOptions<RigPulseDbContext> options) : Db
             // Unique = no repeats: one alert per reading per sensor
             alert.HasIndex(a => new { a.ReadingId, a.Metric }).IsUnique();
         });
-
+        
+        // HasData means "these rows must exist in the table from the start"
         modelBuilder.Entity<Equipment>().HasData(
             new Equipment { Id = 1, Name = "Rig Alpha", Type = "Top drive" },
             new Equipment { Id = 2, Name = "Rig Bravo", Type = "Mud pump" },

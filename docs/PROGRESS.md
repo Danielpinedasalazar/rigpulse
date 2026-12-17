@@ -4,14 +4,14 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 
 ## Status
 
-- Current day: **Day 3 — PostgreSQL in Docker and EF Core** (planned Wed Dec 16)
-- Last finished: Day 2 (finished Wed Dec 16)
+- Current day: **Day 4 — API endpoints, KPIs and tests** (planned Thu Dec 17)
+- Last finished: Day 3 (finished Thu Dec 17)
 
 ## Days
 
 - [x] Day 1 — Mac and Azure setup, repo and solution skeleton (done Dec 12)
 - [x] Day 2 — Data models and the sensor simulator (done Dec 16)
-- [ ] Day 3 — PostgreSQL in Docker and EF Core
+- [x] Day 3 — PostgreSQL in Docker and EF Core (done Dec 17)
 - [ ] Day 4 — API endpoints, KPIs and tests
 - [ ] Day 5 — Everything in Docker Compose (v0.1)
 - [ ] Day 6 — ML.NET anomaly analyzer and alerts
