@@ -1,41 +1,21 @@
+using Microsoft.EntityFrameworkCore;    // for UseNpgsql
+using RigPulse.Data;                    // for RigPulseDbContext
+
+// prepare the web app
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
+// adds a description page of your API
 builder.Services.AddOpenApi();
 
-var app = builder.Build();
+//put the database connection in the toolbox
+builder.Services.AddDbContext<RigPulseDbContext>(o => 
+    o.UseNpgsql(builder.Configuration.GetConnectionString("Db")));  // Use postgreSQL at Db
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
+var app = builder.Build();      // the app now exists
+
+if (app.Environment.IsDevelopment())    // Only in this Pc, not online
 {
     app.MapOpenApi();
 }
 
-app.UseHttpsRedirection();
-
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
-
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
-
-app.Run();
-
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
+app.Run();  // Start listening

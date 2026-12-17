@@ -4,13 +4,13 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 
 ## Status
 
-- Current day: **Day 2 — Data models and the sensor simulator** (planned Mon Dec 15)
-- Last finished: Day 1 (finished Sat Dec 12, two days early)
+- Current day: **Day 3 — PostgreSQL in Docker and EF Core** (planned Wed Dec 16)
+- Last finished: Day 2 (finished Wed Dec 16)
 
 ## Days
 
 - [x] Day 1 — Mac and Azure setup, repo and solution skeleton (done Dec 12)
-- [ ] Day 2 — Data models and the sensor simulator
+- [x] Day 2 — Data models and the sensor simulator (done Dec 16)
 - [ ] Day 3 — PostgreSQL in Docker and EF Core
 - [ ] Day 4 — API endpoints, KPIs and tests
 - [ ] Day 5 — Everything in Docker Compose (v0.1)

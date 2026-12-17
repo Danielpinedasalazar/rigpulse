@@ -1,0 +1,18 @@
+services:                      # the list of boxes to start
+  db:                          # our name for this box (db = database)
+    image: postgres:17         # what to put in it: PostgreSQL version 17, ready-made
+    environment:               # settings given to the box when it is created
+      POSTGRES_USER: rigpulse            # username to create
+      POSTGRES_PASSWORD: rigpulse_dev    # password (only for your Mac, never a real one)
+      POSTGRES_DB: rigpulse              # name of the database to create
+    ports:
+      - "5432:5432"            # door on your Mac : door inside the box
+    volumes:
+      - pgdata:/var/lib/postgresql/data  # keep the data here, so it survives restarts
+    healthcheck:               # how Docker checks the database is ready
+      test: ["CMD-SHELL", "pg_isready -U rigpulse"]   # ask: "are you ready?"
+      interval: 5s             # ask every 5 seconds
+      retries: 10              # give up after 10 failed tries
+
+volumes:                       # storage boxes that Docker looks after
+  pgdata:                      # the one used above
