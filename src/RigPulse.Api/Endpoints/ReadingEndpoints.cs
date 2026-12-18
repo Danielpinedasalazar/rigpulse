@@ -1,0 +1,132 @@
+using Microsoft.EntityFrameworkCore;    // for CountAsync
+using RigPulse.Core.Dtos;               // for ReadingDto
+using RigPulse.Core.Kpis;
+using RigPulse.Core.Models;             // for Reading
+using RigPulse.Data;                    // for RigPulseDbContext
+
+namespace RigPulse.Api.Endpoints;
+
+public static class ReadingEndpoints
+{
+    public static void MapReadingEndpoints(this WebApplication app)
+    {
+        var group = app.MapGroup("/api/readings");
+
+        // POST /api/readings : the body is a LIST of ReadingDto
+        group.MapPost("/", async (List<ReadingDto> batch, RigPulseDbContext db, CancellationToken ct) =>
+        {
+            if (batch.Count == 0)
+            {
+                return Results.BadRequest("The batch is empty.");
+            }
+
+            // Which runs are mentioned?
+            // Select = pick RunId from each
+            // Distinct = remove repeats
+            var runIds = batch.Select(r => r.RunId).Distinct().ToList();
+
+            // how many of those runs exist?
+            // Contains = "is the Id in my list?"
+            // EF turns this into SQL: WHERE "Id" IN (...)
+            int found = await db.Runs.CountAsync(r => runIds.Contains(r.Id), ct);
+
+            if (found != runIds.Count) // some run is missing: save nothing
+            {
+                return Results.BadRequest("One or more runs do not exist");
+            }
+
+            // turn each ReadingDto (the message) into a Reading (the database row)
+            // we do not set Id: the database numbers the rows by itself
+            var readings = batch.Select(dto => new Reading
+            {
+                RunId = dto.RunId,
+                Timestamp = dto.Timestamp,
+                Rpm = dto.Rpm,
+                Torque = dto.Torque,
+                WeightOnBit = dto.WeightOnBit,
+                Vibration = dto.Vibration,
+                Temperature = dto.Temperature
+            }).ToList();
+
+            db.Readings.AddRange(readings);     // AddRange = add many at once
+            await db.SaveChangesAsync(ct);      // write them all in one line
+
+            // "200 ok" with a small answer { "saved": 3 }
+            return Results.Ok(new { saved = readings.Count });
+        });
+
+        // GET /api/runs/{id}/readings?from=...&to=...
+        // `app` (not group) becuase this path starts with /api/runs, not /api/readings
+        app.MapGet("/api/runs/{id:guid}/readings", async (
+            Guid id,                    // comes from the {id} in the path
+            DateTimeOffset? from,       // comes from ?from=... (? optional)   
+            DateTimeOffset? to,         // comes from ?to=...
+            RigPulseDbContext db,
+            CancellationToken ct
+        ) =>
+        {
+            //does this run exist? if not, 404
+            bool exists = await db.Runs.AnyAsync(r => r.Id == id, ct);
+
+            if (!exists)
+            {
+                return Results.NotFound($"Run {id} does not exist.");
+            }
+
+            // start with "all readings of this runs"
+            // AsQueryable = still a plan, nothing is read from the database yet
+            var query = db.Readings.Where(r => r.RunId == id);
+
+            // add filters only if the caller gave a value
+            if (from is not null)
+            {
+                query = query.Where(r => r.Timestamp >= from);
+            }
+
+            if (to is not null)
+            {
+                query = query.Where(r => r.Timestamp <= to);
+            }
+
+            // sort oldest first, then really go to the database
+            var readings = await query
+                .OrderBy(r => r.Timestamp)
+                .Select(r => new ReadingDto(
+                    r.RunId, r.Timestamp, r.Rpm, r.Torque,
+                    r.WeightOnBit, r.Vibration, r.Temperature
+                )).ToListAsync(ct);
+
+            
+            return Results.Ok(readings);
+        });
+
+        // GET /api/runs/{id}/kpis
+        // Loads the readings of one run and returns the calculated numbers
+        app.MapGet("/api/runs/{id:guid}/kpis", async (
+            Guid id,
+            RigPulseDbContext db,
+            CancellationToken ct
+        ) =>
+        {
+            // Does the run exist? if not 404
+            bool exists = await db.Runs.AnyAsync(r => r.Id == id, ct);
+
+            if (!exists)
+            {
+                return Results.NotFound($"Run {id} does not exists");
+            }
+
+            // load all readings of the run as ReadingDto
+            var readings = await db.Readings 
+                .Where(r => r.RunId == id)
+                .Select(r => new ReadingDto(
+                    r.RunId, r.Timestamp, r.Rpm, r.Torque,
+                    r.WeightOnBit, r.Vibration, r.Temperature
+                )).ToListAsync(ct);
+            
+            RunKpis kpis = KpiCalculator.Calculate(readings);
+
+            return Results.Ok(kpis);
+        });
+    }
+}
