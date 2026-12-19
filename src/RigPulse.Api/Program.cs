@@ -15,6 +15,22 @@ builder.Services.AddDbContext<RigPulseDbContext>(o =>
 
 var app = builder.Build();      // the app now exists
 
+// If the setting Database:MigrateOnStartup is true, create/update the tables now.
+// A missing setting counts as false, so a normal "dotnet run" does nothing here.
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    // The DbContext lives in a "scope" (a short-lived work area).
+    // Normally ASP.NET makes one per web request; at startup there is no request,
+    // so we make one ourselves. "using" = clean it up when this block ends.
+    using var scope = app.Services.CreateScope();
+
+    // take a RigPulseDbContext out of the toolbox
+    var db = scope.ServiceProvider.GetRequiredService<RigPulseDbContext>();
+
+    // = what "dotnet ef database update" does: apply the migrations that are missing
+    db.Database.Migrate();
+}
+
 if (app.Environment.IsDevelopment())    // Only in this Pc, not online
 {
     app.MapOpenApi();
