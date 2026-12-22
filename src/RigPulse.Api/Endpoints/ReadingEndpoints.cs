@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;    // for CountAsync
+using Microsoft.AspNetCore.SignalR;     // IHubContext
+using RigPulse.Api.Hubs;                // TelemetryHub
 using RigPulse.Core.Dtos;               // for ReadingDto
 using RigPulse.Core.Kpis;
 using RigPulse.Core.Models;             // for Reading
@@ -13,7 +15,8 @@ public static class ReadingEndpoints
         var group = app.MapGroup("/api/readings");
 
         // POST /api/readings : the body is a LIST of ReadingDto
-        group.MapPost("/", async (List<ReadingDto> batch, RigPulseDbContext db, CancellationToken ct) =>
+        group.MapPost("/", async (List<ReadingDto> batch, 
+        RigPulseDbContext db, IHubContext<TelemetryHub> hub,CancellationToken ct) =>
         {
             if (batch.Count == 0)
             {
@@ -25,12 +28,14 @@ public static class ReadingEndpoints
             // Distinct = remove repeats
             var runIds = batch.Select(r => r.RunId).Distinct().ToList();
 
-            // how many of those runs exist?
-            // Contains = "is the Id in my list?"
-            // EF turns this into SQL: WHERE "Id" IN (...)
-            int found = await db.Runs.CountAsync(r => runIds.Contains(r.Id), ct);
+            // Look up the runs that exist, as a dictionary: run id -> machine id
+            // (database) one query: WHERE "Id" IN (...)
+            var runEquipment = await db.Runs
+                .Where(r => runIds.Contains(r.Id))
+                .ToDictionaryAsync(r => r.Id, r => r.EquipmentId, ct);
 
-            if (found != runIds.Count) // some run is missing: save nothing
+            // If some run was not found, the dictionary is shorter than the list we asked for
+            if (runEquipment.Count != runIds.Count)
             {
                 return Results.BadRequest("One or more runs do not exist");
             }
@@ -50,6 +55,17 @@ public static class ReadingEndpoints
 
             db.Readings.AddRange(readings);     // AddRange = add many at once
             await db.SaveChangesAsync(ct);      // write them all in one line
+
+            // (memory) Same readings, in the shape the dashboard wants, plus the machine id.
+            // runEquipment[r.RunId] = "give me the value for this key
+            var live = readings.Select(r => new LiveReadingDto(
+                runEquipment[r.RunId], r.RunId, r.Timestamp,
+                r.Rpm, r.Torque, r.WeightOnBit, r.Vibration, r.Temperature
+            )).ToList();
+
+            // Send to every browser connected to the hub
+            // "readings" is the event name: the dashboard will listen for exactly that word
+            await hub.Clients.All.SendAsync("readings", live, ct);
 
             // "200 ok" with a small answer { "saved": 3 }
             return Results.Ok(new { saved = readings.Count });
