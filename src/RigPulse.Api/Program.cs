@@ -2,12 +2,17 @@ using Microsoft.EntityFrameworkCore;    // for UseNpgsql
 using RigPulse.Data;                    // for RigPulseDbContext
 using RigPulse.Api.Endpoints;           // for MapEquipmentEndpoints
 using Scalar.AspNetCore;                // for MapScalarApiReferenc
+using System.Text.Json.Serialization;
 
 // prepare the web app
 var builder = WebApplication.CreateBuilder(args);
 
 // adds a description page of your API
 builder.Services.AddOpenApi();
+
+// send enums as text ("critical") and not as numbers (2) in the JSON
+builder.Services.ConfigureHttpJsonOptions(o => 
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 //put the database connection in the toolbox
 builder.Services.AddDbContext<RigPulseDbContext>(o => 
@@ -40,4 +45,5 @@ if (app.Environment.IsDevelopment())    // Only in this Pc, not online
 app.MapEquipmentEndpoints();    // turn on the /api/equipment endpoints 
 app.MapRunEndpoints();          // turn on the /api/run  
 app.MapReadingEndpoints();      // turn on the /api/readings
+app.MapAlertEndpoints();        // turn on the /api/alerts endpoints
 app.Run();                      // Start listening

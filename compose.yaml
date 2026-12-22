@@ -36,6 +36,17 @@ services:                      # the list of boxes to start
       Api__BaseUrl: http://api:8080      # the API, by its service name (not localhost)
     depends_on:
       - api                              # start after the API box has started
+  
+  analyzer:                              # the spike finder
+    build:
+      context: .
+      dockerfile: src/RigPulse.Analyzer/Dockerfile
+    environment:
+      # "localhost" would be the container itself, so we point to the db service
+      ConnectionStrings__Db: Host=db;Port=5432;Database=rigpulse;Username=rigpulse;Password=rigpulse_dev
+    depends_on:
+      db:
+        condition: service_healthy       # it only talks to the database, not to the API
 
 volumes:                       # storage boxes that Docker looks after
   pgdata:                      # the one used above

@@ -4,8 +4,8 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 
 ## Status
 
-- Current day: **Day 6 — ML.NET anomaly analyzer and alerts** (planned Mon Dec 21)
-- Last finished: Day 5 (finished Sat Dec 19)
+- Current day: **Day 7 — Live feed (SignalR) and dashboard shell** (planned Tue Dec 22)
+- Last finished: Day 6 (finished Mon Dec 21)
 
 ## Days
 
@@ -14,7 +14,7 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - [x] Day 3 — PostgreSQL in Docker and EF Core (done Dec 17)
 - [x] Day 4 — API endpoints, KPIs and tests (done Dec 18)
 - [x] Day 5 — Everything in Docker Compose (v0.1) (done Dec 19)
-- [ ] Day 6 — ML.NET anomaly analyzer and alerts
+- [x] Day 6 — ML.NET anomaly analyzer and alerts (done Dec 21)
 - [ ] Day 7 — Live feed (SignalR) and dashboard shell
 - [ ] Day 8 — Dashboard pages and charts
 - [ ] Day 9 — AI assistant with function calling (Ollama)
@@ -35,3 +35,4 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - Dec 18: Day 4 done. Endpoints: equipment, runs (create/end/list), readings (POST batch, GET by run with from/to), `/kpis`. `KpiCalculator` in Core with 4 tests (6 tests total). Simulator now has `RigPulseApiClient` (typed HttpClient): starts one run per machine and POSTs a batch every 5 s. Checked live: `/kpis` readingCount grows while the simulator runs.
 - Dec 18: Skipped for now: `GET /api/equipment` with the latest reading (roadmap Day 4). Add it when the dashboard needs it (Day 7/8).
 - Dec 19: Day 5 done. Dockerfiles (multi-stage, non-root) for Api and Simulator, `.dockerignore`, `api` and `simulator` services in `compose.yaml`. API runs `Database.Migrate()` at startup when `Database:MigrateOnStartup` is true. `depends_on` only waits for the container to START, so `StartRunAsync` retries up to 10 times (3 s apart) until the API is ready. Verified from an empty volume: `/kpis` numbers rise and Scalar works at http://localhost:8080/scalar (compose sets `ASPNETCORE_ENVIRONMENT=Development` for that). Analyzer Dockerfile comes on Day 6 when the project exists.
+- Dec 21: Day 6 done. `SpikeDetector` in Core (ML.NET `DetectIidSpike`, confidence 99, history 30) with 3 tests (9 total). Analyzer worker loops every 60 s: active runs, last 300 readings, Vibration and Temperature, skips alerts that already exist (ReadingId + Metric), severity Critical if over the alarm limit. `--once` mode exits after one pass (for the cloud job). API: `GET /api/alerts?from&severity&equipmentId` (enums as text) and `POST /api/alerts/{id}/ack`. Analyzer Dockerfile and `analyzer` service in compose. Verified: 46 alerts, no duplicates, machine 3 has Temperature Warning and Vibration Critical. Note: `Score` equals `Value` for this method, not a strangeness measure.
