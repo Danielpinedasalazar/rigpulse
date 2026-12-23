@@ -12,8 +12,10 @@ var builder = WebApplication.CreateBuilder(args);
 // adds a description page of your API
 builder.Services.AddOpenApi();
 
-// put SignalR in the toolbox
-builder.Services.AddSignalR();
+// same enum-as-text rule, this time for the SignalR messages
+builder.Services.AddSignalR()
+    .AddJsonProtocol(o =>
+        o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // send enums as text ("critical") and not as numbers (2) in the JSON
 builder.Services.ConfigureHttpJsonOptions(o => 
