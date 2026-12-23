@@ -6,6 +6,7 @@ import { KpiTile } from '../components/KpiTile'
 import type { Telemetry } from '../components/Layout'
 import { MachineCard } from '../components/MachineCard'
 import { VibrationChart } from '../components/VibrationChart'
+import { AlertFeed } from '../components/AlertFeed'
 
 // A machine is "online" if its newest reading is younger than this (in milliseconds).
 const ONLINE_LIMIT = 15_000
@@ -88,8 +89,10 @@ export function Overview() {
                     />
                 ))}
             </div>
-            
+
             <VibrationChart machines={machines} readings={readings} />
+             {/* The same 24 h list used by the KPI tile. ?? [] = empty while loading. */}
+            <AlertFeed alerts={dayAlerts ?? []} machines={machines} />
         </>
     )
 }

@@ -1,6 +1,8 @@
 // NavLink = a link that knows if it's the current page. Outlet = "draw the current page here".
 import { NavLink, Outlet } from 'react-router'
 import { useTelemetry } from '../hooks/useTelemetry'
+// Toaster = the place on screen where the pop-ups appear.
+import { Toaster } from 'sonner'
 
 // The shape of what the pages receive: "whatever useTelemetry returns".
 // ReturnType and typeof build that type for us, so we don't write it twice.
@@ -53,6 +55,8 @@ export function Layout() {
                     <Outlet context={telemetry} />
                 </main>
             </div>
+            {/* Here in Layout, so pop-ups show on every page. */}
+            <Toaster theme="dark" richColors />
         </div>
     )
 }

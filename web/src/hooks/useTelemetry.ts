@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { HubConnectionBuilder } from '@microsoft/signalr'
+// toast = a function that shows a pop-up.
+import { toast } from 'sonner'
 
 // import type: imports TypeScript types, not executable code.
 import type { Alert, LiveReading } from '../types'
@@ -64,6 +66,18 @@ export function useTelemetry() {
         // Listens for the 'alerts' event sent by the C# backend.
         // fresh = new alerts received from the server.
         connection.on('alerts', (fresh: Alert[]) => {
+
+            // One pop-up for each new Critical alert.
+            // for...of = C#'s foreach.
+            for (const alert of fresh) {
+                if (alert.severity === 'Critical') {
+                    // toast.error = the red style.
+                    toast.error(`Critical ${alert.metric} on machine ${alert.equipmentId}`, {
+                        // id = the same alert is never shown twice.
+                        id: alert.id,
+                    })
+                }
+            }
 
             // previous = alerts already stored in React state.
             // [...fresh] copies the new alerts without modifying the original.
