@@ -56,3 +56,7 @@ export type RunKpis = {
     readingCount: number
     metrics: MetricKpi[]
 }
+
+// A saved reading of a run.
+// Omit<A, 'x'> = a copy of type A without the property x (here the API sends no equipmentId).
+export type Reading = Omit<LiveReading, 'equipmentId'>

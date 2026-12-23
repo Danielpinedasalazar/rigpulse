@@ -77,7 +77,8 @@ public static class ReadingEndpoints
             Guid id,                    // comes from the {id} in the path
             DateTimeOffset? from,       // comes from ?from=... (? optional)   
             DateTimeOffset? to,         // comes from ?to=...
-            RigPulseDbContext db,
+            int? last,                  // comes from ?last=600: only the newest 600
+            RigPulseDbContext db,   
             CancellationToken ct
         ) =>
         {
@@ -102,6 +103,14 @@ public static class ReadingEndpoints
             if (to is not null)
             {
                 query = query.Where(r => r.Timestamp <= to);
+            }
+
+            // "last > 0" is false when the caller did not send it (null)
+            if (last > 0)
+            {
+                // newest first, keep that many (SQL: ORDER BY ... DESC LIMIT).
+                // The OrderBy below puts them back in oldest-first order.
+                query = query.OrderByDescending(r => r.Timestamp).Take(last.Value);
             }
 
             // sort oldest first, then really go to the database

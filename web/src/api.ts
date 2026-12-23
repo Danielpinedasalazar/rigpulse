@@ -1,4 +1,4 @@
-import type { Alert, Equipment, Run, RunKpis, Severity } from './types'
+import type { Alert, Equipment, Run, RunKpis, Severity, Reading } from './types'
 
 // A helper for every GET.
 // async = this function waits for things. It returns a Promise (C#: Task).
@@ -62,4 +62,9 @@ export function getRuns(equipmentId: number) {
 // The KPI's of one run. The API calculates them from the database
 export function getRunKpis(runId: string) {
     return getJson<RunKpis>(`/api/runs/${runId}/kpis`)
+}
+
+// The newest 600 readings of one run, oldest first.
+export function getRunReadings(runId: string) {
+    return getJson<Reading[]>(`/api/runs/${runId}/readings?last=600`)
 }
