@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { acknowledgeAlert, getAlerts, getEquipment } from '../api'
 import type { Severity } from '../types'
+import { Skeleton } from '../components/Skeleton'
 
 export function Alerts() {
     // What is chosen in each of the 3 dropdowns. '' = "All".
@@ -82,7 +83,7 @@ export function Alerts() {
             </div>
 
             {/* condition && something = show "something" only if the condition is true. */}
-            {isPending && <p>Loading...</p>}
+            {isPending && <Skeleton className="h-64" />}
             {isError && <p className="text-red-500">Could not load the alerts. Is the API running?</p>}
             {acknowledge.isError && <p className="text-red-500">Could not acknowledge the alert.</p>}
             {alerts?.length === 0 && <p className="text-neutral-500">No alerts in this period</p>}

@@ -7,6 +7,7 @@ import type { Telemetry } from '../components/Layout'
 import { MachineCard } from '../components/MachineCard'
 import { VibrationChart } from '../components/VibrationChart'
 import { AlertFeed } from '../components/AlertFeed'
+import { Skeleton } from '../components/Skeleton'
 
 // A machine is "online" if its newest reading is younger than this (in milliseconds).
 const ONLINE_LIMIT = 15_000
@@ -18,7 +19,7 @@ export function Overview() {
     // The machines. useQuery replaces the useState + useEffect + fetch you had.
     // Same queryKey as in Alerts, so both pages share one remembered answer.
     // data: machines = [] : call "data" machines, and use an empty list until it arrives.
-    const { data: machines = [] } = useQuery({
+    const { data: machines = [], isPending } = useQuery({
         queryKey: ['equipment'],
         queryFn: getEquipment,
     })
@@ -79,6 +80,9 @@ export function Overview() {
             </div>
 
             <div className="grid gap-4 md:grid-cols-3">
+                {/* 3 grey cards while loading. Then the real ones take their place. */}
+                {isPending && [1, 2, 3].map(n => <Skeleton key={n} className="h-48" />)}
+                
                 {/* One card per machine, with its newest reading. */}
                 {machines.map(machine => (
                     <MachineCard
