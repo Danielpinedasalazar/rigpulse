@@ -4,8 +4,8 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 
 ## Status
 
-- Current day: **Day 8 — Dashboard pages and charts** (planned Wed Dec 23)
-- Last finished: Day 7 (finished Tue Dec 22)
+- Current day: **Day 9 — AI assistant with function calling (Ollama)** (planned Mon Dec 28)
+- Last finished: Day 8 (finished Wed Dec 23)
 
 ## Days
 
@@ -16,7 +16,7 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - [x] Day 5 — Everything in Docker Compose (v0.1) (done Dec 19)
 - [x] Day 6 — ML.NET anomaly analyzer and alerts (done Dec 21)
 - [x] Day 7 — Live feed (SignalR) and dashboard shell (done Dec 22)
-- [ ] Day 8 — Dashboard pages and charts
+- [x] Day 8 — Dashboard pages and charts (done Dec 23)
 - [ ] Day 9 — AI assistant with function calling (Ollama)
 - [ ] Day 10 — AI in the dashboard, full local stack (v0.2)
 - [ ] Day 11 — Terraform: base Azure infrastructure and PostgreSQL
@@ -39,3 +39,4 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - Dec 22: Day 7 mostly done, not closed. API: SignalR hub `/hubs/telemetry`, live `readings` on POST, `AlertPublisher` sends `alerts` every 5 s, enums as text on SignalR too. Web (Vite + React + TS, ESLint, Tailwind): `useTelemetry` hook, `MachineCard`, 3 live cards verified. Left: sidebar and routes, connection dot, shadcn/ui and the other packages.
 - Dec 22: Day 7 done. Added `react-router`, `Layout` (sidebar, connection dot, one SignalR connection shared through the Outlet context), `Overview` and `ComingSoon` pages. Moved to Day 8: shadcn/ui, TanStack Query and react-markdown (install when first used). Daniel wants every code chunk explained with comments inside the code, and no Tailwind explanations.
 - Dec 23: Day 8 code done, not closed (screenshots missing). Pages: Alerts (filters, Acknowledge), Overview (4 KPI tiles, live vibration chart, alert feed, Critical toasts), Equipment (run selector, KPI table, 5 charts with alarm lines and alert dots). API: `?last=N` on run readings. Fixed a Day 7 bug: `AlertPublisher` sorted after projecting, so EF Core failed and live alerts were never sent. Packages: TanStack Query, Recharts, sonner. shadcn/ui not used (plain Tailwind); react-markdown waits for Day 10. To tune later: the analyzer raises about 800 alerts a day.
+- Dec 23: Day 8 closed. Daniel moved the two dashboard screenshots to Day 15 (with the README).
