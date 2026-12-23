@@ -4,8 +4,8 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 
 ## Status
 
-- Current day: **Day 7 — Live feed (SignalR) and dashboard shell** (planned Tue Dec 22)
-- Last finished: Day 6 (finished Mon Dec 21)
+- Current day: **Day 8 — Dashboard pages and charts** (planned Wed Dec 23)
+- Last finished: Day 7 (finished Tue Dec 22)
 
 ## Days
 
@@ -15,7 +15,7 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - [x] Day 4 — API endpoints, KPIs and tests (done Dec 18)
 - [x] Day 5 — Everything in Docker Compose (v0.1) (done Dec 19)
 - [x] Day 6 — ML.NET anomaly analyzer and alerts (done Dec 21)
-- [ ] Day 7 — Live feed (SignalR) and dashboard shell
+- [x] Day 7 — Live feed (SignalR) and dashboard shell (done Dec 22)
 - [ ] Day 8 — Dashboard pages and charts
 - [ ] Day 9 — AI assistant with function calling (Ollama)
 - [ ] Day 10 — AI in the dashboard, full local stack (v0.2)
@@ -37,3 +37,4 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - Dec 19: Day 5 done. Dockerfiles (multi-stage, non-root) for Api and Simulator, `.dockerignore`, `api` and `simulator` services in `compose.yaml`. API runs `Database.Migrate()` at startup when `Database:MigrateOnStartup` is true. `depends_on` only waits for the container to START, so `StartRunAsync` retries up to 10 times (3 s apart) until the API is ready. Verified from an empty volume: `/kpis` numbers rise and Scalar works at http://localhost:8080/scalar (compose sets `ASPNETCORE_ENVIRONMENT=Development` for that). Analyzer Dockerfile comes on Day 6 when the project exists.
 - Dec 21: Day 6 done. `SpikeDetector` in Core (ML.NET `DetectIidSpike`, confidence 99, history 30) with 3 tests (9 total). Analyzer worker loops every 60 s: active runs, last 300 readings, Vibration and Temperature, skips alerts that already exist (ReadingId + Metric), severity Critical if over the alarm limit. `--once` mode exits after one pass (for the cloud job). API: `GET /api/alerts?from&severity&equipmentId` (enums as text) and `POST /api/alerts/{id}/ack`. Analyzer Dockerfile and `analyzer` service in compose. Verified: 46 alerts, no duplicates, machine 3 has Temperature Warning and Vibration Critical. Note: `Score` equals `Value` for this method, not a strangeness measure.
 - Dec 22: Day 7 mostly done, not closed. API: SignalR hub `/hubs/telemetry`, live `readings` on POST, `AlertPublisher` sends `alerts` every 5 s, enums as text on SignalR too. Web (Vite + React + TS, ESLint, Tailwind): `useTelemetry` hook, `MachineCard`, 3 live cards verified. Left: sidebar and routes, connection dot, shadcn/ui and the other packages.
+- Dec 22: Day 7 done. Added `react-router`, `Layout` (sidebar, connection dot, one SignalR connection shared through the Outlet context), `Overview` and `ComingSoon` pages. Moved to Day 8: shadcn/ui, TanStack Query and react-markdown (install when first used). Daniel wants every code chunk explained with comments inside the code, and no Tailwind explanations.
