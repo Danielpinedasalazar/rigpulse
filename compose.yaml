@@ -24,6 +24,7 @@ services:                      # the list of boxes to start
       ASPNETCORE_ENVIRONMENT: Development              # so /scalar exists (it is dev only)
       ConnectionStrings__Db: Host=db;Port=5432;Database=rigpulse;Username=rigpulse;Password=rigpulse_dev
       Database__MigrateOnStartup: "true"               # create the tables on start
+      AI__Ollama__Endpoint: http://host.docker.internal:11434   # Ollama runs on the Mac, outside Docker
     depends_on:
       db:
         condition: service_healthy       # wait until the database says "ready"

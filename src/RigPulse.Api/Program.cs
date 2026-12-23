@@ -5,6 +5,10 @@ using Scalar.AspNetCore;                // for MapScalarApiReferenc
 using System.Text.Json.Serialization;
 using RigPulse.Api.Hubs;
 using RigPulse.Api;
+using Microsoft.Extensions.AI;          // for AddChatClient and UseFunctionInvocation
+using OllamaSharp;                      // for OllamaApiClient
+using RigPulse.Api.Ai;                  // for OllamaOptions
+using Microsoft.AspNetCore.RateLimiting;    // for AddFixedWindowLimiter
 
 // prepare the web app
 var builder = WebApplication.CreateBuilder(args);
@@ -26,6 +30,37 @@ builder.Services.AddDbContext<RigPulseDbContext>(o =>
     o.UseNpgsql(builder.Configuration.GetConnectionString("Db")));  // Use postgreSQL at Db
 
 builder.Services.AddHostedService<AlertPublisher>();
+
+// Read the "AI:Ollama" settings into an OllamaOptions object.
+// GetSection = that part of the settings. Get<T> = turn it into a T.
+// ?? new OllamaOptions() = if the section doesn't exist, use the defaults.
+var ollama = builder.Configuration.GetSection("AI:Ollama").Get<OllamaOptions>()
+    ?? new OllamaOptions();
+
+// Put an IChatClient in the toolbox. IChatClient = "something you can chat with".
+// The rest of the code only knows this interface, so later we can swap
+// Ollama for Azure OpenAI by changing just these lines.
+builder.Services
+    // the real client that talks to Ollama
+    .AddChatClient(new OllamaApiClient(new Uri(ollama.Endpoint), ollama.Model))
+    // when the model asks for one of our C# methods, run it and give it the result
+    .UseFunctionInvocation()
+    // write what happens to the logs
+    .UseLogging();
+
+// Scoped = a new RigPulseTools for each request, like the DbContext it uses.
+builder.Services.AddScoped<RigPulseTools>();
+
+// The "ask" rule: 10 requests in each window of 1 minute.
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;            // 429 = "too many requests"
+    o.AddFixedWindowLimiter("ask", w =>
+    {
+        w.PermitLimit = 10;
+        w.Window = TimeSpan.FromMinutes(1);
+    });
+});
 
 var app = builder.Build();      // the app now exists
 
@@ -55,5 +90,7 @@ app.MapEquipmentEndpoints();    // turn on the /api/equipment endpoints
 app.MapRunEndpoints();          // turn on the /api/run  
 app.MapReadingEndpoints();      // turn on the /api/readings
 app.MapAlertEndpoints();        // turn on the /api/alerts endpoints
+app.UseRateLimiter();           // turn the limiter on
+app.MapAskEndpoints();          // turn on /api/ask
 app.MapHub<TelemetryHub>("/hubs/telemetry");       // Browsers connects at this address
 app.Run();                      // Start listening
