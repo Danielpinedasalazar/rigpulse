@@ -52,12 +52,16 @@ public class AlertPublisher(
         // (database) alerts newer than the last one we sent, with their machine id
         var fresh = await db.Alerts
             .Where(a => a.Id > lastId)
+            // Sort while these are still Alert rows: EF Core can turn this into SQL.
+            // It can't sort after "new AlertDto(...)", because SQL doesn't know that C# record.
+            .OrderBy(a => a.Id)
+            // Join adds the Run of each alert, to get r.EquipmentId (the machine).
             .Join(db.Runs, a => a.RunId, r => r.Id, (a, r) => new AlertDto(
                 a.Id, a.RunId, r.EquipmentId, a.ReadingId,
                 a.Metric, a.Value, a.Score,
                 a.Severity, a.CreatedAt, a.Acknowledged
             ))
-            .OrderBy(a => a.Id)
+            // Runs the query now.
             .ToListAsync(ct);
 
         if (fresh.Count == 0)
