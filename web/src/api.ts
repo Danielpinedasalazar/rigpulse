@@ -1,4 +1,4 @@
-import type { Alert, Equipment, Severity } from './types'
+import type { Alert, Equipment, Run, RunKpis, Severity } from './types'
 
 // A helper for every GET.
 // async = this function waits for things. It returns a Promise (C#: Task).
@@ -52,4 +52,14 @@ export async function acknowledgeAlert(id: number) {
     if (!response.ok){
         throw new Error(`Acknowledge failed: ${response.status}`)
     }
+}
+
+// The runs of one machine, newest first
+export function getRuns(equipmentId: number) {
+    return getJson<Run[]>(`/api/runs?equipmentId=${equipmentId}`)
+}
+
+// The KPI's of one run. The API calculates them from the database
+export function getRunKpis(runId: string) {
+    return getJson<RunKpis>(`/api/runs/${runId}/kpis`)
 }

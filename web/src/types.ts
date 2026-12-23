@@ -34,3 +34,25 @@ export type Equipment = {
     name: string,       // "Rig Alpha"
     type: string        // "Top drive"
 }
+
+// One working session of a machine. Run.id identiefies the session, equipmentId the machine
+export type Run = {
+    id: string
+    equipmentId: number
+    startedAt: string
+}
+
+// The calculated numbers of one metric
+export type MetricKpi = {
+    metric: string
+    average: number
+    max: number
+    secondsAboveAlarm: number
+    alarmCount: number
+}
+
+// The answer for one whole run
+export type RunKpis = {
+    readingCount: number
+    metrics: MetricKpi[]
+}

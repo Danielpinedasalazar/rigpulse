@@ -32,7 +32,7 @@ export function Layout() {
                         key={link.to}
                         to={link.to}
                         // end: only mark "/" as current when the address is exactly "/".
-                        end
+                        end={link.to === '/'}
                         // NavLink calls this function and passes isActive (true on the current page).
                         className={({ isActive }) =>
                             `block rounded-lg px-3 py-2 ${isActive ? 'bg-neutral-800' : 'text-neutral-400'}`
