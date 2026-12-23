@@ -1,0 +1,43 @@
+import type { Alert, Equipment, Severity } from './types'
+
+// A helper for every GET.
+// async = this function waits for things. It returns a Promise (C#: Task).
+// <T> = "the type I'll get back", chosen by whoever calls it (like generics in C#).
+async function getJson<T>(url: string): Promise<T> {
+    // await = pause here until the API answers.
+    const response = await fetch(url)
+
+    // fetch does NOT fail by itself on a 404 or 500, so we check it.
+    // response.ok = true for status 200-299.
+    if (!response.ok) {
+        // `...${x}...` = text with variables inside (C#: $"...{x}...").
+        throw new Error(`GET ${url} failed: ${response.status}`)
+    }
+
+    // Turns the JSON text into objects.
+    return response.json()
+}
+
+// GET /api/equipment: T is Equipment[] here.
+export function getEquipment() {
+    return getJson<Equipment[]>('/api/equipment')
+}
+
+// GET /api/alerts with optional filters. An empty text '' means "no filter".
+export function getAlerts(severity: Severity | '', equipmentId: string, hours: string) {
+    // URLSearchParams builds the "?severity=Critical&equipmentId=1" part of the address.
+    const params = new URLSearchParams()
+
+    // In an if, '' counts as false, so empty filters are not added.
+    if (severity) params.set('severity', severity)
+    if (equipmentId) params.set('equipmentId', equipmentId)
+
+    if (hours) {
+        // Date.now() = milliseconds. Subtract the hours to get "since when".
+        const from = new Date(Date.now() - Number(hours) * 60 * 60 * 1000)
+        // toISOString = "2026-12-23T15:00:00.000Z", a format C# understands.
+        params.set('from', from.toISOString())
+    }
+
+    return getJson<Alert[]>(`/api/alerts?${params}`)
+}

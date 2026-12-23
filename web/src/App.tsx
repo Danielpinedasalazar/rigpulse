@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router'
 import { Layout } from './components/Layout'
 import { ComingSoon } from './pages/ComingSoon'
 import { Overview } from './pages/Overview'
+import { Alerts } from './pages/Alerts'
 
 function App() {
     return (
@@ -11,7 +12,7 @@ function App() {
             <Route element={<Layout />}>
                 <Route path="/" element={<Overview />} />
                 <Route path="/equipment" element={<ComingSoon title="Equipment" />} />
-                <Route path="/alerts" element={<ComingSoon title="Alerts" />} />
+                <Route path="/alerts" element={<Alerts />} />
                 <Route path="/ask" element={<ComingSoon title="Ask AI" />} />
             </Route>
         </Routes>
