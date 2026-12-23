@@ -1,7 +1,9 @@
 import { useState } from 'react'
 // useQuery = "get this data, and tell me if it's loading or failed".
-import { useQuery } from '@tanstack/react-query'
-import { getAlerts, getEquipment } from '../api'
+// useMutation = for actions that change data. 
+// useQueryClient = access to the remembered answers.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { acknowledgeAlert, getAlerts, getEquipment } from '../api'
 import type { Severity } from '../types'
 
 export function Alerts() {
@@ -25,6 +27,18 @@ export function Alerts() {
         queryFn: () => getAlerts(severity, equipmentId, hours),
         // Ask again every 5 seconds, so new alerts appear.
         refetchInterval: 5000,
+    })
+
+    // The same QueryClient you created in main.tsx
+    const queryClient = useQueryClient()
+
+    const acknowledge = useMutation({
+        // The function to run. It receives whatever you pass to acknowledge.mutate(...)
+        mutationFn: acknowledgeAlert,
+        // Runs only if it worked
+        // invlaidateQueries = "this data is old now, fetch again"
+        // ['alerts'] matches every key that starts with 'alerts', with any filters
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: ['alerts']}),
     })
 
     return (
@@ -70,6 +84,7 @@ export function Alerts() {
             {/* condition && something = show "something" only if the condition is true. */}
             {isPending && <p>Loading...</p>}
             {isError && <p className="text-red-500">Could not load the alerts. Is the API running?</p>}
+            {acknowledge.isError && <p className="text-red-500">Could not acknowledge the alert.</p>}
             {alerts?.length === 0 && <p className="text-neutral-500">No alerts in this period</p>}
 
             {/* The table only appears when there is at least one alert. */}
@@ -82,6 +97,7 @@ export function Alerts() {
                             <th>Metric</th>
                             <th>Value</th>
                             <th>Severity</th>
+                            <th></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -97,6 +113,24 @@ export function Alerts() {
                                 <td className={alert.severity === 'Critical' ? 'text-red-500' : 'text-amber-500'}>
                                     {alert.severity}
                                 </td>
+                                <td>
+                                    {/* Already acknowledged: show text. Otherwise: show the button. */}
+                                    {alert.acknowledged ? (
+                                        <span className="text-neutral-500">Acknowledged</span>
+                                    ) : (
+                                        <button
+                                            className="rounded-lg border border-neutral-700 px-2 py-1 hover:bg-neutral-800"
+                                            // () => ... so it runs on click, not while drawing the table.
+                                            // alert.id = the Alert's own id, not runId or readingId.
+                                            onClick={() => acknowledge.mutate(alert.id)}
+                                            // isPending = a request is on its way, so block double clicks.
+                                            disabled={acknowledge.isPending}
+                                        >
+                                            Acknowledge
+                                        </button>
+                                    )}
+                                </td>
+                            
                             </tr>
                         ))}
                     </tbody>

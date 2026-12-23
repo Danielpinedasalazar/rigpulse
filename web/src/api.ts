@@ -41,3 +41,15 @@ export function getAlerts(severity: Severity | '', equipmentId: string, hours: s
 
     return getJson<Alert[]>(`/api/alerts?${params}`)
 }
+
+// POST /api/alerts/{id}/ack: marks one alert as seen
+export async function acknowledgeAlert(id: number) {
+    // the second argument of fetch holds the options. Without it, fetch does a GET
+    const response = await fetch(`/api/alerts/${id}/ack`, {method: 'POST'})
+
+    // the API answers 204 (done, nothing to send back) or 404 (no such alert)
+    // So there is no response.json here: there's no JSON to read
+    if (!response.ok){
+        throw new Error(`Acknowledge failed: ${response.status}`)
+    }
+}
