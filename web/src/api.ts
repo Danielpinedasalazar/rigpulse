@@ -1,4 +1,4 @@
-import type { Alert, Equipment, Run, RunKpis, Severity, Reading } from './types'
+import type { Alert, Equipment, Run, RunKpis, Severity, Reading, AskResponse } from './types'
 
 // A helper for every GET.
 // async = this function waits for things. It returns a Promise (C#: Task).
@@ -67,4 +67,21 @@ export function getRunKpis(runId: string) {
 // The newest 600 readings of one run, oldest first.
 export function getRunReadings(runId: string) {
     return getJson<Reading[]>(`/api/runs/${runId}/readings?last=600`)
+}
+
+// POST /api/ask with { question: "..." }
+export async function askQuestion(question: string): Promise<AskResponse> {
+    const response = await fetch('/api/ask', {
+        method: 'POST',
+        // Tell the API "the body is JSON". Without it, the API rejects the request
+        headers: { 'Content-Type': 'application/json' },
+        //objects -> JSON text. { question } is short for { question: question }
+        body: JSON.stringify({ question }),
+    })
+
+    // 429 = your rate limiter said "too many"
+    if (response.status == 429) throw new Error('Too many questions. Wait a minute.')
+    if (!response.ok) throw new Error('No answer. Are the API and Ollama running?')
+
+    return response.json()
 }

@@ -60,3 +60,9 @@ export type RunKpis = {
 // A saved reading of a run.
 // Omit<A, 'x'> = a copy of type A without the property x (here the API sends no equipmentId).
 export type Reading = Omit<LiveReading, 'equipmentId'>
+
+// What /api/ask sends back (C#: AskResponse)
+export type AskResponse = {
+    answer: string,
+    toolsUsed: string[]      // for example ["GetAlerts"]
+}
