@@ -1,0 +1,23 @@
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+
+    # React pages like /alerts aren't real files: send index.html and let React choose.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /api/ {
+        proxy_pass ${API_URL};
+        # the model can take a minute
+        proxy_read_timeout 90s;
+    }
+
+    location /hubs/ {
+        proxy_pass ${API_URL};
+        # these three lines let the connection become a WebSocket (SignalR)
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}

@@ -130,17 +130,24 @@ public static class AskEndpoints
                 {string.Join(", ", others.Select(m => $"{m.Metric} average {m.Average:F2}"))}: {others.Sum(m => m.AlarmCount)} readings above their limits.
                 """;
 
-            // The model only has to add the fifth line.
+                        // C# decides what matters: the metric with the most readings above its limit.
+            var worst = run.Metrics.OrderByDescending(m => m.AlarmCount).First();
+
+            // condition ? a : b = "if the condition is true use a, otherwise b"
+            var priority = worst.AlarmCount > 0
+                ? $"The metric to check first is {worst.Metric}."
+                : "No metric is above its alarm limit.";
+
             var messages = new List<ChatMessage>
             {
                 new(ChatRole.System, """
                     You advise drilling equipment technicians.
-                    Read the facts and write one short sentence saying what to check first.
+                    Write one short sentence of advice that agrees with the last line of the facts.
                     Do not repeat any numbers.
                     """),
-                new(ChatRole.User, facts)
+                new(ChatRole.User, $"{facts}\n{priority}")
             };
-
+            
             // same 60 second limit as /api/ask
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(60));

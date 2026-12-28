@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { NavLink, useParams } from 'react-router'
 import { getEquipment, getRunKpis, getRuns } from '../api'
 import { RunCharts } from '../components/RunCharts'
+import { RunReport } from '../components/RunReport'
 
 export function EquipmentDetail() {
     // id comes from the route "/equipment/:id". It's text, or undefined on "/equipment".
@@ -100,6 +101,9 @@ export function EquipmentDetail() {
                     </table>
                 </>
             )}
+            {/* key: when you pick another run, React makes a new RunReport,
+            so the old run's report doesn't stay on screen. */}
+            {run && <RunReport key={run.id} runId={run.id} />}
             {/* Only when there is a run to draw. */}
             {run && <RunCharts runId={run.id} equipmentId={equipmentId} />}
         </div>

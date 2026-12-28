@@ -48,6 +48,16 @@ services:                      # the list of boxes to start
     depends_on:
       db:
         condition: service_healthy       # it only talks to the database, not to the API
+  
+  web:                                   # the dashboard box
+    build:
+      context: ./web                     # only the web folder is sent to Docker
+    ports:
+      - "3000:8080"                      # your Mac's door 3000 : nginx's door 8080
+    environment:
+      API_URL: http://api:8080           # "api" = the service name above
+    depends_on:
+      - api
 
 volumes:                       # storage boxes that Docker looks after
   pgdata:                      # the one used above

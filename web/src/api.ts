@@ -85,3 +85,8 @@ export async function askQuestion(question: string): Promise<AskResponse> {
 
     return response.json()
 }
+
+// The written summmary of one run. The model may take some seconds
+export function getRunReport(runId: string) {
+    return getJson<{ report: string }>(`/api/runs/${runId}/report`)
+}
