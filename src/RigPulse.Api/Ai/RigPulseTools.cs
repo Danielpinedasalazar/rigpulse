@@ -11,10 +11,9 @@ namespace RigPulse.Api.Ai;
 // All methods only READ. The model has no way to change or delete data
 public class RigPulseTools(RigPulseDbContext db)
 {
-    [Description("Lists every machine with its latest run id, latest reading and number of alerts in the last 24 hours.")]
+    [Description("Current sensor values and latest run id of every machine. Not for counting anything.")]
     public async Task<object> GetFleetStatus(CancellationToken ct = default)
     {
-        var since = DateTimeOffset.UtcNow.AddHours(-24);
         var machines = await db.Equipments.ToListAsync(ct);
 
         // object = "any type": we fill the list with small unnamed objects
@@ -38,18 +37,12 @@ public class RigPulseTools(RigPulseDbContext db)
                     ))
                     .FirstOrDefaultAsync(ct);
 
-                // (database) count the alerts whose run belongs to this machine
-                var alerts = await db.Alerts.CountAsync(a => 
-                    a.CreatedAt >= since &&
-                    db.Runs.Any(r => r.Id == a.RunId && r.EquipmentId == machine.Id), ct);
-
             // "new { ... }" = an anonymous object. run?.id = null if there is no run
             status.Add(new
             {
                 Machine = machine.Name,
                 LatestRunId = run?.Id,
                 LatestReading = latest,
-                AlertsLast24Hours = alerts
             });
         }
 
@@ -77,7 +70,7 @@ public class RigPulseTools(RigPulseDbContext db)
         return KpiCalculator.Calculate(readings);
     }
 
-    [Description("Counts alerts per machine, metric and severity in a time range. Without dates it uses the last 24 hours.")]
+    [Description("Counts alerts per machine and metric (Vibration, Temperature). Use it for every question about alerts, such as which machine had the most or how many there were. Without dates it covers the last 24 hours.")]    
     public async Task<object> GetAlerts(
         [Description("Start of the range, ISO 8601. Optional.")] DateTimeOffset? from = null,
         [Description("End of the range, ISO 8601. Optional.")] DateTimeOffset? to = null,

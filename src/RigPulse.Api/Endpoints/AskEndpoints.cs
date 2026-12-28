@@ -36,6 +36,8 @@ public static class AskEndpoints
                     Keep answers short. The current time is {DateTimeOffset.UtcNow:O} (UTC).
                     "Today" means the last 24 hours: call GetAlerts without dates.
                     When asked which has the most, name that one first, with its number.
+                    For anything about alerts, call GetAlerts.
+                    If it has no entry for a metric, there were 0 alerts for that metric.
                     """),
                 new(ChatRole.User, request.Question)
             };
@@ -44,11 +46,14 @@ public static class AskEndpoints
             // using the method name, its parameters and the [Description] texts.
             var options = new ChatOptions
             {
+                // 0 = no randomness: the model takes its most likely choice every time.
+                Temperature = 0,
                 Tools =
                 [
+                    // the most used tool first
+                    AIFunctionFactory.Create(tools.GetAlerts),
                     AIFunctionFactory.Create(tools.GetFleetStatus),
                     AIFunctionFactory.Create(tools.GetRunKpis),
-                    AIFunctionFactory.Create(tools.GetAlerts),
                     AIFunctionFactory.Create(tools.CompareRuns)
                 ]
             };
@@ -147,7 +152,7 @@ public static class AskEndpoints
                     """),
                 new(ChatRole.User, $"{facts}\n{priority}")
             };
-            
+
             // same 60 second limit as /api/ask
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(60));
