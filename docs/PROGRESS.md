@@ -4,8 +4,8 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 
 ## Status
 
-- Current day: **Day 9 — AI assistant with function calling (Ollama)** (planned Mon Dec 28)
-- Last finished: Day 8 (finished Wed Dec 23)
+- Current day: **Day 10 — AI in the dashboard, full local stack (v0.2)** (planned Tue Dec 29)
+- Last finished: Day 9 (finished Mon Dec 28)
 
 ## Days
 
@@ -17,7 +17,7 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - [x] Day 6 — ML.NET anomaly analyzer and alerts (done Dec 21)
 - [x] Day 7 — Live feed (SignalR) and dashboard shell (done Dec 22)
 - [x] Day 8 — Dashboard pages and charts (done Dec 23)
-- [ ] Day 9 — AI assistant with function calling (Ollama)
+- [x] Day 9 — AI assistant with function calling (Ollama) (done Dec 28)
 - [ ] Day 10 — AI in the dashboard, full local stack (v0.2)
 - [ ] Day 11 — Terraform: base Azure infrastructure and PostgreSQL
 - [ ] Day 12 — Terraform: Container Apps and jobs
@@ -40,3 +40,4 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - Dec 22: Day 7 done. Added `react-router`, `Layout` (sidebar, connection dot, one SignalR connection shared through the Outlet context), `Overview` and `ComingSoon` pages. Moved to Day 8: shadcn/ui, TanStack Query and react-markdown (install when first used). Daniel wants every code chunk explained with comments inside the code, and no Tailwind explanations.
 - Dec 23: Day 8 code done, not closed (screenshots missing). Pages: Alerts (filters, Acknowledge), Overview (4 KPI tiles, live vibration chart, alert feed, Critical toasts), Equipment (run selector, KPI table, 5 charts with alarm lines and alert dots). API: `?last=N` on run readings. Fixed a Day 7 bug: `AlertPublisher` sorted after projecting, so EF Core failed and live alerts were never sent. Packages: TanStack Query, Recharts, sonner. shadcn/ui not used (plain Tailwind); react-markdown waits for Day 10. To tune later: the analyzer raises about 800 alerts a day.
 - Dec 23: Day 8 closed. Daniel moved the two dashboard screenshots to Day 15 (with the README).
+- Dec 28: Day 9 done. `RigPulseTools` (4 read-only tools), `POST /api/ask` (500-character limit, 60 s timeout, 10 per minute) and `GET /api/runs/{id}/report`. Verified: "most vibration alerts today" answered Rig Alpha with 71, matching the database, and listed `GetAlerts`. `llama3.2` mislabeled numbers in the report, so C# writes the 4 number lines and the model writes only the advice line. The limits and timeout were not tested.

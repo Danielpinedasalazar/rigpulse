@@ -1,6 +1,9 @@
 using Microsoft.Extensions.AI;      // for IChatClient, ChatMessage, AIFunctionFactory
 using RigPulse.Api.Ai;              // for RigPulseTools
 using RigPulse.Core.Dtos;           // for AskRequest, AskResponse
+using RigPulse.Core.Kpis;               // for RunKpis
+using Microsoft.EntityFrameworkCore;    // for AnyAsync, GroupBy queries
+using RigPulse.Data;
 
 namespace RigPulse.Api.Endpoints;
 
@@ -83,5 +86,82 @@ public static class AskEndpoints
         })
         // at most 10 questions per minute (the rule is defined in Program.cs)
         .RequireRateLimiting("ask");
+
+        // GET /api/runs/{id}/report: a short summary of one run, written by the model
+        app.MapGet("/api/runs/{id:guid}/report", async(
+            Guid id,
+            IChatClient chat,
+            RigPulseTools tools,
+            RigPulseDbContext db,
+            CancellationToken ct
+        ) =>
+        {
+            if (!await db.Runs.AnyAsync(r => r.Id == id, ct))
+            {
+                return Results.NotFound($"Run {id} does not exist.");
+            }
+
+           // "is not RunKpis run" = if it isn't a RunKpis, stop. If it is call it "run"
+           if (await tools.GetRunKpis(id, ct) is not RunKpis run)
+            {
+                return Results.Ok(new { report = "No readings found for this run" });
+            }
+
+            // (database) count this run's alerts for each metric and severity
+            var alerts = await db.Alerts
+                .Where(a => a.RunId == id)
+                .GroupBy(a => new { a.Metric, a.Severity })
+                .Select(g => new { g.Key.Metric, g.Key.Severity, Count = g.Count()})
+                .ToListAsync(ct);
+
+                        // The 4 lines with numbers are written by C#, so they are always right.
+            // First = the first item that matches (there is one per metric).
+            var vibration = run.Metrics.First(m => m.Metric == "Vibration");
+            var temperature = run.Metrics.First(m => m.Metric == "Temperature");
+
+            // "is ... or ..." = matches any of these three names
+            var others = run.Metrics.Where(m => m.Metric is "Rpm" or "Torque" or "WeightOnBit");
+
+            // Sum = add up one number from each item
+            var facts = $"""
+                The run has {run.ReadingCount} readings and {alerts.Sum(a => a.Count)} alerts.
+                Vibration: average {vibration.Average:F2}, maximum {vibration.Max:F2}, {vibration.AlarmCount} readings above the alarm limit.
+                Temperature: average {temperature.Average:F2}, maximum {temperature.Max:F2}, {temperature.AlarmCount} readings above the alarm limit.
+                {string.Join(", ", others.Select(m => $"{m.Metric} average {m.Average:F2}"))}: {others.Sum(m => m.AlarmCount)} readings above their limits.
+                """;
+
+            // The model only has to add the fifth line.
+            var messages = new List<ChatMessage>
+            {
+                new(ChatRole.System, """
+                    You advise drilling equipment technicians.
+                    Read the facts and write one short sentence saying what to check first.
+                    Do not repeat any numbers.
+                    """),
+                new(ChatRole.User, facts)
+            };
+
+            // same 60 second limit as /api/ask
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+
+            try
+            {
+                // no ChatOptions here, so the model has no tools: it only writes
+                var response = await chat.GetResponseAsync(messages,
+                cancellationToken: timeout.Token);
+
+                // our 4 lines, then the model's line. Trim = remove extra spaces and line breaks.
+                return Results.Ok(new { report = $"{facts}\n{response.Text.Trim()}" });
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return Results.Problem("The model took too long.", statusCode: 504);
+            }
+            catch (HttpRequestException)
+            {
+                return Results.Problem("Cannot reach the AI model. Is Ollama running?", statusCode: 503);
+            }
+        }).RequireRateLimiting("ask");
     }
 }
