@@ -1,5 +1,5 @@
-# Stage 1: build the React app. Same Node version as your Mac.
-FROM node:26-alpine AS build
+# Build on your Mac's chip: the result is only HTML, CSS and JS, which work on any chip.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS build
 WORKDIR /app
 # Copy the package lists first, so Docker reuses the install when only your code changes.
 COPY package.json package-lock.json ./

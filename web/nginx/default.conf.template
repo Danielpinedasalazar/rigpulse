@@ -2,6 +2,10 @@ server {
     listen 8080;
     root /usr/share/nginx/html;
 
+    # In Azure the API uses HTTPS, and many apps share the same IP.
+    # This tells Azure which app we want when the connection starts.
+    proxy_ssl_server_name on;
+
     # React pages like /alerts aren't real files: send index.html and let React choose.
     location / {
         try_files $uri $uri/ /index.html;

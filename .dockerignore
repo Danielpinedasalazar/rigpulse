@@ -2,3 +2,7 @@ bin/
 obj/
 .git/
 node_modules/
+
+infra/
+web/
+docs/

@@ -1,6 +1,6 @@
-# ---------- Stage 1: build (the workshop) ----------
-# start from a box that has the .NET SDK (compiler and tools). "AS build" = give this stage a name
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+# BUILDPLATFORM = the chip of the computer that builds (your Mac).
+# The compiler runs at full speed here; only the final image is for Azure's chip.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 
 # work inside the folder /src in the box (it is created if missing)
 WORKDIR /src

@@ -1,5 +1,6 @@
-# ---------- Stage 1: build ----------
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+# BUILDPLATFORM = the chip of the computer that builds (your Mac).
+# The compiler runs at full speed here; only the final image is for Azure's chip.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY . .
 RUN dotnet publish src/RigPulse.Simulator -c Release -o /app

@@ -23,6 +23,7 @@ public static class AskEndpoints
             AskRequest request,       // Question received from the client's JSON body.
             IChatClient chat,         // Interface used to communicate with the AI model.
             RigPulseTools tools,      // C# methods the AI can use to retrieve real data.
+            IConfiguration config,    // Reads settings: appsettings.json or environment variables.
             CancellationToken ct) =>  // Signals when the HTTP request is cancelled.
         {
             // IsNullOrWhiteSpace checks for null, empty or whitespace-only text.
@@ -31,6 +32,14 @@ public static class AskEndpoints
             if (string.IsNullOrWhiteSpace(request.Question) || request.Question.Length > 500)
             {
                 return Results.BadRequest("The question must have between 1 and 500 characters.");
+            }
+
+            // In Azure we set AI:Provider to "None", because there is no Ollama there.
+            // On your Mac the setting doesn't exist (null), so this is skipped.
+            if (config["AI:Provider"] == "None")
+            {
+                // [] = an empty list: no tools were used.
+                return Results.Ok(new AskResponse("The AI runs in local mode, so it is off in this cloud demo.", []));
             }
 
             // Creates a new conversation for each HTTP request.
@@ -152,6 +161,7 @@ public static class AskEndpoints
             Guid id,                  // Run.Id received from the URL.
             IChatClient chat,         // Client used to communicate with the AI.
             RigPulseTools tools,      // Provides methods to retrieve drilling data.
+            IConfiguration config,    // Reads settings: appsettings.json or environment variables.
             RigPulseDbContext db,     // Entity Framework context for database access.
             CancellationToken ct      // Signals HTTP request cancellation.
         ) =>
@@ -245,6 +255,13 @@ public static class AskEndpoints
                 Temperature: average {temperature.Average:F2}, maximum {temperature.Max:F2}, {temperature.AlarmCount} readings above the alarm limit.
                 {string.Join(", ", others.Select(m => $"{m.Metric} average {m.Average:F2}"))}: {others.Sum(m => m.AlarmCount)} readings above their limits.
                 """;
+            
+            // Without AI we can still return the facts, because C# calculated them.
+            // Only the advice line is missing.
+            if (config["AI:Provider"] == "None")
+            {
+                return Results.Ok(new { report = facts });
+            }
 
             // Note: AlarmCount counts high sensor values, not stored Alert records.
             // One Reading can exceed multiple sensor limits and be counted multiple times.
