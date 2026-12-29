@@ -13,6 +13,12 @@ terraform {
       source  = "hashicorp/random"
       version = "~> 3.0"
     }
+
+    # azapi = talks directly to Azure, for settings azurerm doesn't have yet.
+    azapi = {
+      source  = "Azure/azapi"
+      version = "~> 2.0"
+    }
   }
 }
 
@@ -22,5 +28,9 @@ provider "azurerm" {
   features {}
 
   # Which Azure account to use. var.x = "the value of the variable x".
+  subscription_id = var.subscription_id
+}
+
+provider "azapi" {
   subscription_id = var.subscription_id
 }

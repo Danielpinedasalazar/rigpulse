@@ -21,3 +21,15 @@ variable "my_ip" {
   description = "My public IP address"
   type        = string
 }
+
+variable "image_prefix" {
+  description = "where the images are stored"
+  type        = string
+  default     = "ghcr.io/danielpinedasalazar/rigpulse"
+}
+
+variable "image_tag" {
+  description = "The version of the images to run"
+  type        = string
+  default     = "v0.3"
+}

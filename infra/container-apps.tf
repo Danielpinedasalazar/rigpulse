@@ -17,3 +17,20 @@ resource "azurerm_container_app_environment" "main" {
     workload_profile_type = "Consumption"
   }
 }
+
+# Azure creates the environment in "Express" mode, which doesn't allow jobs.
+# This changes it to the standard mode.
+resource "azapi_resource_action" "standard_mode" {
+  # What we're changing, and the version of Azure's API to use.
+  type        = "Microsoft.App/managedEnvironments@2026-07-01"
+  resource_id = azurerm_container_app_environment.main.id
+
+  # PATCH = change only what's in the body, and leave the rest as it is.
+  method = "PATCH"
+
+  body = {
+    properties = {
+      environmentMode = "WorkloadProfiles" # Azure's name for the standard mode
+    }
+  }
+}
