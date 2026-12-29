@@ -7,6 +7,12 @@ terraform {
       source  = "hashicorp/azurerm" # where to download it from
       version = "~> 4.0"            # any 4.x version, but never 5.0
     }
+
+    # random = a plugin that invents names and passwords.
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.0"
+    }
   }
 }
 

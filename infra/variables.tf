@@ -15,3 +15,9 @@ variable "prefix" {
   type        = string
   default     = "rigpulse"
 }
+
+# No default: your IP is private, so it goes in local.auto.tfvars.
+variable "my_ip" {
+  description = "My public IP address"
+  type        = string
+}
