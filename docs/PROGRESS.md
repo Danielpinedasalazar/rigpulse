@@ -4,8 +4,8 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 
 ## Status
 
-- Current day: **Day 11 — Terraform: base Azure infrastructure and PostgreSQL** (planned Wed Dec 30)
-- Last finished: Day 10 (finished Mon Dec 28)
+- Current day: **Day 12 — Terraform: Container Apps and jobs** (planned Mon Jan 4)
+- Last finished: Day 11 (finished Tue Dec 29)
 
 ## Days
 
@@ -19,7 +19,7 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - [x] Day 8 — Dashboard pages and charts (done Dec 23)
 - [x] Day 9 — AI assistant with function calling (Ollama) (done Dec 28)
 - [x] Day 10 — AI in the dashboard, full local stack (v0.2) (done Dec 28)
-- [ ] Day 11 — Terraform: base Azure infrastructure and PostgreSQL
+- [x] Day 11 — Terraform: base Azure infrastructure and PostgreSQL (done Dec 29)
 - [ ] Day 12 — Terraform: Container Apps and jobs
 - [ ] Day 13 — GitHub Actions CI/CD with OIDC
 - [ ] Day 14 — Observability, Azure OpenAI, hardening
@@ -42,3 +42,4 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - Dec 23: Day 8 closed. Daniel moved the two dashboard screenshots to Day 15 (with the README).
 - Dec 28: Day 9 done. `RigPulseTools` (4 read-only tools), `POST /api/ask` (500-character limit, 60 s timeout, 10 per minute) and `GET /api/runs/{id}/report`. Verified: "most vibration alerts today" answered Rig Alpha with 71, matching the database, and listed `GetAlerts`. `llama3.2` mislabeled numbers in the report, so C# writes the 4 number lines and the model writes only the advice line. The limits and timeout were not tested.
 - Dec 28: Day 10 done. Ask AI page (react-markdown), "Generate report" button, `web/Dockerfile` + nginx template (`nginx-unprivileged`, port 3000), `web` service in Compose. Started from an empty volume, all five containers up. Tagged `v0.2`. After the tag: `llama3.2` picked `GetFleetStatus` and invented alert numbers, fixed by removing alert counts from it, clearer tool descriptions, `GetAlerts` first and `Temperature = 0`. Known limit: in a tie it names only one machine.
+- Dec 29: Day 11 done. `infra/`: resource group `rigpulse-rg`, Log Analytics (0.1 GB daily quota), Application Insights (0.1 GB cap), Container Apps environment, PostgreSQL 17 server (B1ms) with database `rigpulse` and firewall rules for Azure services and Daniel's IP (`my_ip` in `local.auto.tfvars`, update it if the IP changes). Verified: server Ready, 4 tables plus migration history and the 3 seeded machines in the cloud DB, `terraform plan` shows no changes. Also deleted an old unrelated VM group (`rg-dw-eia`) that was using about $26 a month of credit.
