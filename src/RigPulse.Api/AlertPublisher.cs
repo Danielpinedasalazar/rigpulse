@@ -1,24 +1,33 @@
-using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
-using RigPulse.Api.Hubs;
-using RigPulse.Core.Dtos;
-using RigPulse.Data;
+using Microsoft.AspNetCore.SignalR;    // SignalR hub types for real-time communication.
+using Microsoft.EntityFrameworkCore;   // EF Core queries and database mapping methods.
+using RigPulse.Api.Hubs;               // TelemetryHub connects the API to live dashboard clients.
+using RigPulse.Core.Dtos;              // Request and response shapes shared between projects.
+using RigPulse.Data;                   // RigPulseDbContext gives access to PostgreSQL through EF Core.
 
 namespace RigPulse.Api;
 
-// Every 5 seconds: look for alerts we have not sent yet and push them to the dashboards
+// Bridge the analyzer's database writes to the API's live connections.
+// This hosted service uses a separate scope per poll so its context can be released after
+// each query.
 public class AlertPublisher(
     ILogger<AlertPublisher> logger,
     IServiceScopeFactory scopeFactory,
     IHubContext<TelemetryHub> hub
 ) : BackgroundService
 {
-    // The biggest alert Id we already sent. Lives in memory while the API runs.
-    // null = first pass: we hace not looked at the databse yet
+    // A nullable 64-bit cursor lives only in this process.
+    // Null means no baseline yet.
+    // Zero means the initial query saw no alerts.
     private long? _lastSentId;
+
+    // ============================================================
+    // METHOD 1: POLL FOR NEW ALERTS
+    // ============================================================
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Wait five seconds before the first poll and await each publish before polling again.
+        // The exception filter allows shutdown cancellation to propagate.
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
 
         while (await timer.WaitForNextTickAsync(stoppingToken))
@@ -34,44 +43,68 @@ public class AlertPublisher(
         }
     }
 
+    // ============================================================
+    // METHOD 2: PUBLISH ONE BATCH
+    // ============================================================
+
     private async Task PublishNewAlertsAsync(CancellationToken ct)
     {
+        // Resolve a fresh scoped context even though there is no incoming HTTP request.
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<RigPulseDbContext>();
 
-        // First pass: do not send the old alerts. Just remember where we are.
-        // MaxAsync on an empty table throws, so we use "?? 0" with a nullable cast
+        // ------------------------------------------------------------
+        // STEP 1: Initialize the cursor on the first poll.
+        // ------------------------------------------------------------
+
+        // On the first poll, SELECT MAX("Id") FROM "Alerts" establishes the baseline.
+        // The nullable cast permits SQL NULL for an empty table and ?? supplies zero.
+        // Existing rows are skipped, including arrivals before this poll.
         if (_lastSentId is null)
         {
             _lastSentId = await db.Alerts.MaxAsync(a => (long?)a.Id, ct) ?? 0;
             return;
         }
 
+        // ------------------------------------------------------------
+        // STEP 2: Retrieve alerts created since the previous send.
+        // ------------------------------------------------------------
+
+        // The early return guarantees a value here.
+        // Copy it into a local long for the query parameter.
         long lastId = _lastSentId.Value;
 
-        // (database) alerts newer than the last one we sent, with their machine id
+        // Find IDs greater than the cursor and join Alert.RunId to Run.Id to obtain EquipmentId.
+        // Ascending ID order puts the largest returned ID last.
         var fresh = await db.Alerts
-            .Where(a => a.Id > lastId)
-            // Sort while these are still Alert rows: EF Core can turn this into SQL.
-            // It can't sort after "new AlertDto(...)", because SQL doesn't know that C# record.
-            .OrderBy(a => a.Id)
-            // Join adds the Run of each alert, to get r.EquipmentId (the machine).
+            .Where(a => a.Id > lastId)   // a.Id is Alert.Id, the generated primary key.
+            .OrderBy(a => a.Id)          // The highest ID will be at the end.
+            // a is an Alert, r is a Run. Match Alert.RunId to Run.Id.
+            // The browser needs r.EquipmentId for its Critical alert notification.
             .Join(db.Runs, a => a.RunId, r => r.Id, (a, r) => new AlertDto(
                 a.Id, a.RunId, r.EquipmentId, a.ReadingId,
                 a.Metric, a.Value, a.Score,
                 a.Severity, a.CreatedAt, a.Acknowledged
             ))
-            // Runs the query now.
-            .ToListAsync(ct);
+            .ToListAsync(ct);             // Execute the query before inspecting fresh.Count.
 
+        // An empty result has no last element and needs no broadcast.
         if (fresh.Count == 0)
         {
             return;
         }
 
-        // push first, then move the bookmark: if SendAsync throws, we try the same alerts again
+        // ------------------------------------------------------------
+        // STEP 3: Publish to SignalR and advance the cursor.
+        // ------------------------------------------------------------
+
+        // Send the alerts event to all connected clients.
+        // Advance only after SendAsync completes.
+        // This tracks the server's send operation without collecting individual browser
+        // acknowledgements.
         await hub.Clients.All.SendAsync("alerts", fresh, ct);
-        // fresh[^1]: ^1 means "the last item of the list" (the same as fresh[fresh.Count - 1]).
+        // The index ^1 counts back one position from the end.
+        // Changes to older IDs, such as acknowledgement, will not be picked up by this cursor.
         _lastSentId = fresh[^1].Id;
 
         logger.LogInformation("Published {Count} new alerts", fresh.Count);

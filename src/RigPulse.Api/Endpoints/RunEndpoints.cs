@@ -1,80 +1,118 @@
-using Microsoft.EntityFrameworkCore;    // for AnyAsync
-using RigPulse.Core.Dtos;               // for CreateRunRequest
-using RigPulse.Core.Models;             // for Run
-using RigPulse.Data;                    // for RigPulseDbConext
+using Microsoft.EntityFrameworkCore;   // EF Core queries and database mapping methods.
+using RigPulse.Core.Dtos;              // Request and response shapes shared between projects.
+using RigPulse.Core.Models;            // Entity classes and alert severity codes.
+using RigPulse.Data;                   // RigPulseDbContext gives access to PostgreSQL through EF Core.
 
 namespace RigPulse.Api.Endpoints;
 
+// A run groups one machine's samples between a start time and an optional end time.
+// This extension method registers handlers for opening, closing and listing sessions.
 public static class RunEndpoints
 {
+    // Extension method. The this parameter lets Program.cs call app.MapRunEndpoints().
     public static void MapRunEndpoints(this WebApplication app)
     {
-         // a group: every address inside starts with /api/runs
-        var group = app.MapGroup("/api/runs");  // all addresses starts with /api/runs
+        var group = app.MapGroup("/api/runs");
 
-        // Start a run: POST /api/runs
-        // "request" = the JSON message the caller sent, turned into a CreateRunRequest
-        group.MapPost("/", async (CreateRunRequest request, RigPulseDbContext db,
-        CancellationToken ct) =>
+        // ============================================================
+        // ENDPOINT 1: START A RUN
+        // ============================================================
+
+        // POST /api/runs binds the JSON body to CreateRunRequest.
+        // The server supplies db from dependency injection and ct from the request lifetime.
+        group.MapPost("/", async (
+            CreateRunRequest request, // Contains the equipment ID from the JSON body.
+            RigPulseDbContext db,      // Resolves the machine and saves its new session.
+            CancellationToken ct) =>   // Passed to all database operations below.
         {
-            // AnyAsync = "is there at least one row like this?" => true or false
-            // e => e.Id == ... : "e" is each machine; keep the ones with this Id
+            // e represents one Equipment row. e.Id is the primary key in PostgreSQL.
+            // request.EquipmentId is the integer from the JSON request body.
+            // AnyAsync returns true when the query finds at least one match.
+            // Equivalent SQL:
+            // SELECT EXISTS (SELECT 1 FROM "Equipments" WHERE "Id" = @equipmentId);
             bool exists = await db.Equipments.AnyAsync(e => e.Id == request.EquipmentId, ct);
 
-            if (!exists)
+            // An unknown machine returns HTTP 404 immediately, before a run is allocated.
+            if (!exists)                  // ! reverses the boolean returned by AnyAsync.
             {
-                // answer "404 not found" with a message, and stop
                 return Results.NotFound($"Equipment {request.EquipmentId} does not exists");
             }
 
-            // Build the new run. The ID is made here, we don't wait dor the database
-            var run = new Run                           // create an empty Run object. like a blank form
+            // An object initializer assigns three properties.
+            // Generate a fresh session Guid, reuse the machine's integer key and record server time.
+            // EndedAt remains null.
+            var run = new Run
             {
-                // fill in each box of the form
-                Id = Guid.NewGuid(),                
-                EquipmentId = request.EquipmentId,
-                StartedAt = DateTimeOffset.UtcNow
+                Id = Guid.NewGuid(),                 // Run.Id changes for every monitoring session.
+                EquipmentId = request.EquipmentId,   // The number comes from CreateRunRequest.EquipmentId.
+                StartedAt = DateTimeOffset.UtcNow    // Use the API server clock in UTC.
             };
 
-            db.Runs.Add(run);   // put it in the "to save" pile (not saved yet)
+            // Add registers the entity in memory. SaveChangesAsync sends the pending insert.
+            // Equivalent SQL:
+            // INSERT INTO "Runs" ("Id", "EquipmentId", "StartedAt", "EndedAt")
+            // VALUES (@runId, @equipmentId, @startedAt, NULL);
+            db.Runs.Add(run);
 
-            await db.SaveChangesAsync(ct);  // NOW write the pile to the database
+            await db.SaveChangesAsync(ct);  // Insert the new Runs row before responding.
 
-            // Asnwer "201 created", with the address of the new run and the run itself
+            // HTTP 201 includes the new object and a Location header.
+            // The simulator reads Id from the body.
+            // This file defines no individual GET handler at that Location.
             return Results.Created($"/api/runs/{run.Id}", run);
         });
 
-        // END A RUN: POST /api/runs/{id}/end
-        // {id: guid} = a piece of the address that must look like a Guid; it gois into "id"
-        group.MapPost("/{id:guid}/end", async (Guid id, RigPulseDbContext db, CancellationToken ct) =>
-        {
-            // FindAsync = look up one row by its primary key (its id)
-            var run = await db.Runs.FindAsync([id], ct); 
+        // ============================================================
+        // ENDPOINT 2: END AN EXISTING RUN
+        // ============================================================
 
-            if (run is null)
+        // The guid route constraint matches a session key.
+        // FindAsync checks tracked entities first, then looks up Runs.Id in the database.
+        // [id] supplies the key values as a collection.
+        group.MapPost("/{id:guid}/end", async (
+            Guid id,                   // Run.Id from the route.
+            RigPulseDbContext db,      // Tracks the entity we will update.
+            CancellationToken ct) =>   // Signals HTTP cancellation.
+        {
+            var run = await db.Runs.FindAsync([id], ct);
+
+            if (run is null)              // FindAsync found no matching Run.Id.
             {
                 return Results.NotFound();
             }
 
-            // ??= means "if EndedAt is still empty, put this; if it already has a value, leave it"
+            // ??= assigns the UTC time only when EndedAt is null.
+            // Repeating this operation later preserves the stored end time.
+            // Equivalent SQL when the property changes:
+            // UPDATE "Runs" SET "EndedAt" = @end WHERE "Id" = @id;
             run.EndedAt ??= DateTimeOffset.UtcNow;
 
-            await db.SaveChangesAsync(ct);    // save the change
-            return Results.Ok(run);           // answer "200 ok" with the run  
+            await db.SaveChangesAsync(ct);  // Persist a changed EndedAt on the tracked Run.
+            return Results.Ok(run);
         });
 
-        // LIST RUNS: GET /api/runs or GET /api/runs?equipmentId=1
-        // "int?" = a number that may be missing (when the caller does not sent it)
+        // ============================================================
+        // ENDPOINT 3: LIST RUNS FOR ALL MACHINES OR ONE MACHINE
+        // ============================================================
+
+        // GET /api/runs accepts an optional integer query parameter.
+        // A missing equipmentId leaves the query unrestricted.
         group.MapGet("/", async (int? equipmentId, RigPulseDbContext db, CancellationToken ct) =>
         {
-            var query = db.Runs.AsQueryable();      // a question to the databse, not asked yet
+            // IQueryable<Run> describes work for EF to translate.
+            // Assigning the result of Where retains the filter without executing SQL yet.
+            var query = db.Runs.AsQueryable();
 
             if (equipmentId is not null)
             {
-                query = query.Where(r => r.EquipmentId == equipmentId); // add a filter
+                // r represents a Run. equipmentId comes from the query string.
+                // Example: /api/runs?equipmentId=2 keeps only sessions belonging to Rig Bravo.
+                query = query.Where(r => r.EquipmentId == equipmentId);
             }
 
-            // newest first, then ask the database now
+            // OrderByDescending puts the newest session first. ToListAsync executes the query.
+            // Equivalent SQL for /api/runs?equipmentId=1:
+            // SELECT * FROM "Runs" WHERE "EquipmentId" = 1 ORDER BY "StartedAt" DESC;
             return await query.OrderByDescending(r => r.StartedAt).ToListAsync(ct);
         });
     }

@@ -1,4 +1,6 @@
 namespace RigPulse.Core.Dtos;
 
-// What we answer: the text, and the names of the tools the model called.
-public record AskResponse(string Answer, List<string> ToolsUsed);
+// Answer contains model text.
+// ToolsUsed is a list of distinct function names extracted by the API.
+// Repeated calls to one tool produce one name here.
+public record AskResponse(string Answer, List<string> ToolsUsed);  // Example tool list: ["GetAlerts"].

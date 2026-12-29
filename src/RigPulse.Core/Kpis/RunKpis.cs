@@ -1,7 +1,9 @@
 namespace RigPulse.Core.Kpis;
 
-// the full answer for one run: how many readings, plus one MetricKpi per metric
+// One summary for a run.
+// With 300 samples, ReadingCount is 300 and Metrics still has five entries, one per sensor.
+// The caller already knows which run it requested.
 public record RunKpis(
-    int ReadingCount,           // how many readings we looked at
-    List<MetricKpi> Metrics     // 5 items: Rpm, Torque, WeightOnBit, Vibration, Temperature
+    int ReadingCount,         // Number of ReadingDto objects supplied.
+    List<MetricKpi> Metrics   // One summary for each of the five sensors.
 );

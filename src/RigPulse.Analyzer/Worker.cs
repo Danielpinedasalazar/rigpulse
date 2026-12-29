@@ -1,67 +1,66 @@
-using Microsoft.EntityFrameworkCore;    // for ToListAsync, AnyAsync
-using Microsoft.Extensions.Options;     // for IOptions
-using RigPulse.Core;                    // for Limits
-using RigPulse.Core.Analysis;           // for SpikeDetector
-using RigPulse.Core.Models;             // for Reading, Alert, AlertSeverity
-using RigPulse.Data;                    // for RigPulseDbContext
+using Microsoft.EntityFrameworkCore;   // EF Core queries and database mapping methods.
+using Microsoft.Extensions.Options;    // IOptions<T> supplies the configured settings.
+using RigPulse.Core;                   // Shared sensor limits and alarm rules.
+using RigPulse.Core.Analysis;          // SpikeDetector and its SpikePoint results.
+using RigPulse.Core.Models;            // Entity classes and alert severity codes.
+using RigPulse.Data;                   // RigPulseDbContext gives access to PostgreSQL through EF Core.
 
 namespace RigPulse.Analyzer;
 
-// IServiceFactory = a machine that makes "work areas" (scopes)
-// The worker lives forever, but the DbContext must live only for one short job,
-// so each pass asks for a new scope and gets a fresh DbContext inside it.
-// logger = prints messages
-// options = box with our settings from appsettings.json
-// scopeFactory = make short lived work areas, each with its own DbContext
+// This BackgroundService polls PostgreSQL independently of the API.
+// The primary constructor receives logging, settings, a factory for short-lived scopes and a
+// way to request shutdown.
 public class Worker(
-    ILogger<Worker> logger,
-    IOptions<AnalyzerOptions> options,
-    IServiceScopeFactory scopeFactory,
-    IHostApplicationLifetime lifetime
+    ILogger<Worker> logger,              // Writes pass results and exceptions.
+    IOptions<AnalyzerOptions> options,   // Supplies the bound Analyzer settings.
+    IServiceScopeFactory scopeFactory,   // Creates a scope for each scan.
+    IHostApplicationLifetime lifetime    // Allows --once to stop the host.
 ) : BackgroundService
 {
-    // _ : belongs to the whole class
-    // readonly: can't be replaced later
+    // Read the configured options once for this worker.
+    // The readonly field cannot be reassigned later.
     private readonly AnalyzerOptions _options = options.Value;
 
-    // The metrics we check: its name and "how to read it from Reading"
-    // Names must match the ones in Limits ("Vibration", "Temeperature")
-    // Func<Reading, double> Get: its a funciton, gets a Reading, gives back a double (number)
+    // An array of pairs (tuples) connects a metric name to a function. nameof(Reading.Vibration)
+    // produces "Vibration".
+    // The accompanying lambda accepts one Reading and returns its vibration as a double.
     private static readonly (string Metric, Func<Reading, double> Get)[] Metrics =
     [
-        // nameof returns the property name as a string.
-        // r represents a Reading object; the lambda gets its value.
-        (nameof(Reading.Vibration), r => r.Vibration),
-        (nameof(Reading.Temperature), r => r.Temperature)
+        (nameof(Reading.Vibration), r => r.Vibration),      // r is a Reading. The lambda returns a double.
+        (nameof(Reading.Temperature), r => r.Temperature)   // The same sample supplies a different sensor.
     ];
 
-    // Runs once the program starts. It decides WHEN to work
-    // RunPassAsync dows the work
+    // ============================================================
+    // METHOD 1: SCHEDULE ANALYSIS PASSES
+    // ============================================================
+
+    // The host calls this override and supplies a token to signal shutdown.
+    // ExecuteAsync schedules work and RunPassAsync performs one scan.
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("Analyzer started, one pass every {Seconds} s", _options.IntervalSeconds);
 
-    // Alarm clock that rings every IntervalSeconds
-    using var timer = new PeriodicTimer(TimeSpan.FromSeconds(_options.IntervalSeconds));
+        // The using declaration disposes the timer on exit.
+        // The do/while loop runs immediately, then awaits the next tick after each pass.
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(_options.IntervalSeconds));
 
-        // do { } while ( ) = do the block first, then check the condition
-        // So the first pass happens right away, not after 60 seconds
         do
         {
             try
             {
-                // Run one pass. "created" = how many NEW alerts it saved
+                // Await unwraps Task<int> to the number of new alerts saved across all active runs.
                 int created = await RunPassAsync(stoppingToken);
                 logger.LogInformation("Pass finished: {Count} new alerts", created);
             }
-            // If the pass fails, log it and keep running
-            // "when" = don't catch Crtl + C (OperationCancelException), so the program can still stop
+            // The when filter catches a failure only in recurring mode and lets cancellation propagate.
+            // In one-shot mode a failed scan escapes instead of being logged as a future retry.
             catch (Exception ex) when (ex is not OperationCanceledException && !_options.Once)
             {
                 logger.LogError(ex, "Pass failed, will try again at the next interval");
             }
 
-            // --once mode: one pass was enough, so stop the hole program
+            // Request shutdown of the entire host after the first successful pass and leave
+            // ExecuteAsync.
             if (_options.Once)
             {
                 lifetime.StopApplication();
@@ -69,122 +68,150 @@ public class Worker(
             }
         }
 
-        // Wait until the alarm clock rings. Returns false when the program is stopping
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    // One pass over all active runs. Returns the number of new alerts saved.
-    // Task<int> = "a job finishes later and then gives an int"
-    // ct = the stop signal, passed to the database calls so they stop on Ctrl + C too
+    // ============================================================
+    // METHOD 2: ANALYZE ALL ACTIVE RUNS
+    // ============================================================
+
     private async Task<int> RunPassAsync(CancellationToken ct)
     {
-        // A new work area just for this pass. 
-        // using = thrown away when the method ends
-        // The worker lives forever, but DbContext should only live for one short job
+        // ------------------------------------------------------------
+        // STEP 1: Open a database scope and get active session IDs.
+        // ------------------------------------------------------------
+
+        // The worker outlives a DbContext.
+        // Create a fresh scope for this pass so tracked entities are released when the method
+        // returns or throws.
         using var scope = scopeFactory.CreateScope();
 
-        // Take a fresh DbContext out of that work area. 
-        // "db" is how we read write in the database
+        // Resolve the scoped EF Core context. ct carries the host's cancellation signal into each
+        // database operation.
         var db = scope.ServiceProvider.GetRequiredService<RigPulseDbContext>();
 
-        // STEP 1 (database): ids of the run that have not ended
-        // Run.Id = the id of a run (a Guid)
-        // EndedAt == null = still going
-        // Where/Select only build the question; ToListAsync sends it to PostgreSQL
+        // r represents one Run. An absent EndedAt means the session is still open.
+        // Equivalent SQL:
+        // SELECT "Id" FROM "Runs" WHERE "EndedAt" IS NULL;
         var ActiveRunIds = await db.Runs
-            .Where(r => r.EndedAt == null)
-            .Select(r => r.Id)
-            .ToListAsync(ct);
+            .Where(r => r.EndedAt == null)   // r represents a Run whose end time is missing.
+            .Select(r => r.Id)               // Extract Run.Id, a Guid.
+            .ToListAsync(ct);                // Execute the SQL and return List<Guid>.
 
-        // Counts new alerts of this pass. Starts at 0
+        // Count new alert objects across all runs and metrics.
+        // The method returns this count only after saving.
         int created = 0;
 
-        // "runId" = the Run.Id of the run we are checking right now
         foreach (var runId in ActiveRunIds)
         {
-            // STEP 2 (database): the 300 newest readings of this run
-            // Reading.RunId = "which run this reading belongs to". Here it must equal our runId
-            // (Reading.Id is different: it identifies that single reading)
-            // OrderByDescending = newest first. Take(300) = keep only the first 300 of those
-            // The sorting and Take happen inside PostgreSQL
-            // ToListAsync brings the result into memory
-            var window = await db.Readings
-                .Where(r => r.RunId == runId)
-                .OrderByDescending(r => r.Timestamp)
-                .Take(_options.WindowSize)
-                .ToListAsync(ct);
+            // ------------------------------------------------------------
+            // STEP 2: Read the most recent measurements for one session.
+            // ------------------------------------------------------------
 
-            // (memory) The list is newest -> oldest. Flip it to oldest -> newest,
-            // because the spike detector needs time to go forward. Changes the list itself
+            // runId came from the active run list. Each matching Reading.RunId points to it.
+            // Equivalent SQL:
+            // SELECT * FROM "Readings" WHERE "RunId" = @runId
+            // ORDER BY "Timestamp" DESC LIMIT @windowSize;
+            var window = await db.Readings
+                .Where(r => r.RunId == runId)          // Here r represents a Reading belonging to the chosen Run.
+                .OrderByDescending(r => r.Timestamp)   // Newest measurements first.
+                .Take(_options.WindowSize)             // Keep at most WindowSize rows.
+                .ToListAsync(ct);                      // Return a List<Reading> in analyzer memory.
+
+            // Reverse the downloaded List<Reading> in place.
+            // Choosing newest first in SQL and reversing here gives the most recent samples in
+            // chronological order.
             window.Reverse();
 
-            // This run has no readings yet: Skip to the next run
+            // A run can be created before its first upload.
+            // Continue moves on to the next run.
             if (window.Count == 0)
             {
                 continue;
             }
 
-            // Step 3: check each metric. (metric, get) opens each pair of Metrics into two variables
-            // First round: metric = "Vibration", get = r => r.Vibration
+            // ------------------------------------------------------------
+            // STEP 3: Extract one ordered list of numbers for each sensor.
+            // ------------------------------------------------------------
+
+            // Deconstruct each pair into a string and a function.
+            // In memory, Select(get) is like looping over the window and appending get(sample) to a
+            // List<double>.
             foreach (var (metric, get) in Metrics)
             {
-                // (memory) keep only this metric's numbers for the readings
-                // Example: 300 readings objects -> [1.2, 1.4, 3.9, 1.3, ...]
-                // Same order as "window": values[5] belongs to window[5]
-                var values = window.Select(get).ToList();
+                var values = window.Select(get).ToList();  // Example: [1.2, 1.3, 3.9, ...].
 
-                // Ask SpikeDetector which of those numbers look strange
-                // Each spike has an Index (position in "values"), a Value and a Score
+                // Detect receives one series at a time.
+                // WindowSize caps the input list, while the detector's history length controls its internal
+                // comparison window.
                 var spikes = SpikeDetector.Detect(values, _options.Confidence);
 
                 foreach (var spike in spikes)
                 {
-                    // Same position in "window" = the Reading that holds the strange number
-                    // Example: spike.Index 2 -> window[2]
+                    // ------------------------------------------------------------
+                    // STEP 4: Find the original measurement and check for a duplicate.
+                    // ------------------------------------------------------------
+
+                    // Example with a flagged position 12.
+                    // The 13th Reading in this list might have database Id 907.
+                    // Use 907 as the foreign key, never 12.
                     var reading = window[spike.Index];
 
-                    // (database) Is there already an alert for this reading and this metric?
-                    // Alert.ReadingId points to Reading.Id. Windows overlap between passes,
-                    // so the same spike comes back ans we must not save it twice
+                    // A later scan may include samples that the previous scan already examined.
+                    // Equivalent SQL:
+                    // SELECT EXISTS (SELECT 1 FROM "Alerts"
+                    //                WHERE "ReadingId" = @readingId AND "Metric" = @metric);
                     bool exists = await db.Alerts.AnyAsync(
+                        // a represents a stored Alert. && requires both the reading ID and sensor to match.
                         a => a.ReadingId == reading.Id && a.Metric == metric, ct
                     );
 
-                    // Already saved in an earlier pass: skip to the next spike
+                    // Continue skips only the current spike.
+                    // The unique database index also enforces this pair if simultaneous passes race.
                     if (exists)
                     {
                         continue;
                     }
 
-                    // (memory) Create the alert and put it on the waiting list
-                    // It is NOT in the database yet: that happens at SaveChangesAsync below
+                    // ------------------------------------------------------------
+                    // STEP 5: Build the Alert object in memory.
+                    // ------------------------------------------------------------
+
+                    // Stage a new entity in EF's change tracker.
+                    // RunId came from the active run list and ReadingId came from the matching sample.
+                    // PostgreSQL supplies Alert.Id during insertion.
                     db.Alerts.Add(new Alert
                     {
-                        RunId = runId,   // which run
-                        ReadingId = reading.Id,  //Which exact reading was
-                        Metric = metric,        // "Vibration" or "Temperature"
-                        Value = spike.Value,    // the strange number
-                        Score = spike.Score,     // How strange it is: bigger = stranger
+                        RunId = runId,            // Current Run.Id from ActiveRunIds.
+                        ReadingId = reading.Id,   // Primary key of the exact Reading.
+                        Metric = metric,          // For example, "Vibration".
+                        Value = spike.Value,      // The original measurement, such as 3.9.
+                        Score = spike.Score,      // Raw score from SpikePoint.
 
-                        // Over the alarm line (Vibration > 3.0) = Critical, otherwise Warning.
-                        // Limits.For(metric) fings the rule by name; condition ? this : that
+                        // The ternary expression chooses Critical when the measured value strictly exceeds the
+                        // metric limit, otherwise Warning.
+                        // CreatedAt records this scan's UTC time.
                         Severity = Limits.For(metric).IsAlarm(spike.Value)
-                            ? AlertSeverity.Critical
-                            : AlertSeverity.Warning,
+                            ? AlertSeverity.Critical   // Value exceeds AlarmMax.
+                            : AlertSeverity.Warning,   // Detected spike within the alarm maximum.
 
-                        CreatedAt = DateTimeOffset.UtcNow      // the moment we found it
+                        CreatedAt = DateTimeOffset.UtcNow
                     });
-                    
-                    created++;
+
+                    created++;                    // Increment once per staged alert.
                 }
             }
 
         }
 
-        // STEP 4 (database): write all the waiting alerts to PostgreSQL in one go
+        // ------------------------------------------------------------
+        // STEP 6: Commit the pending alerts for all runs.
+        // ------------------------------------------------------------
+
+        // Flush all staged inserts for this pass.
+        // The API's AlertPublisher can discover committed rows on a later poll.
         await db.SaveChangesAsync(ct);
 
-        // Give the counter back to ExecuteAsync, which prints it
         return created;
     }
 

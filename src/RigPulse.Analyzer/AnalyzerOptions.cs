@@ -1,18 +1,13 @@
 namespace RigPulse.Analyzer;
 
+// The Analyzer section controls two different windows.
+// IntervalSeconds schedules passes in real time.
+// WindowSize limits how many recent rows each pass reads per active run.
 public class AnalyzerOptions
 {
-    public const string SectionName = "Analyzer";
-
-    // how often the analyzer looks at the data, in seconds (loop mode)
-    public int IntervalSeconds { get; set; } = 60;
-
-    // how many of the latest readings of each run we give to ML.NET
-    public int WindowSize { get; set; } = 300;
-
-    // how sure ML.NET must be before it calls something a spike
-    public double Confidence { get; set; } = 99;
-
-    // true = do one pass and exit (for each cloud job). False = loop forever
-    public bool Once { get; set; } = false;
+    public const string SectionName = "Analyzer";    // Configuration section used by Bind.
+    public int IntervalSeconds { get; set; } = 60;   // Time between scheduled scans.
+    public int WindowSize { get; set; } = 300;       // Maximum readings per active run.
+    public double Confidence { get; set; } = 99;     // Sensitivity passed to DetectIidSpike.
+    public bool Once { get; set; } = false;          // True for a one-shot scan.
 }

@@ -1,1 +1,13 @@
+/* ============================================================
+   STEP 1: Load the shared styles through main.tsx.
+   ============================================================
+
+   The Tailwind plugin looks for utility names in the frontend files.
+   This import brings the generated rules into the application.
+
+   Example from Overview.tsx
+   grid             creates the grid layout.
+   gap-4            adds space between the cards.
+   md:grid-cols-3   uses three columns at the medium breakpoint and above.
+*/
 @import "tailwindcss";

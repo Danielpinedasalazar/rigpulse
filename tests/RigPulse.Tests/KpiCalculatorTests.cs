@@ -1,22 +1,32 @@
-using RigPulse.Core.Dtos;
-using RigPulse.Core.Kpis;
+using RigPulse.Core.Dtos;   // Request and response shapes shared between projects.
+using RigPulse.Core.Kpis;   // Calculator and run statistics.
 
 namespace RigPulse.Tests;
 
+// These xUnit tests exercise Core in memory.
+// A fixed UTC origin lets us control elapsed time without sleeping or connecting to
+// PostgreSQL.
 public class KpiCalculatorTests
 {
-    // a fixed start time, so the tests give the same result every run
-    private static readonly DateTimeOffset Start = new(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Start = new(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);  // Fixed UTC test origin.
 
-    // helper: build one reading at "second" seconds after Start.
-    // Only vibration changes; the other 4 metrics stay normal, so they never trigger alarms.
+    // The helper varies only the time and vibration.
+    // Guid.Empty is a placeholder because the calculator receives an already selected series.
     private static ReadingDto Reading(int second, double vibration) =>
         new(Guid.Empty, Start.AddSeconds(second), 120, 20, 100, vibration, 72);
 
-    // helper: from the result, take the row of the Vibration metric
+    // Single requires exactly one vibration summary.
+    // A missing or duplicate summary would fail the test before the numeric assertion.
     private static MetricKpi Vibration(RunKpis kpis) =>
-        kpis.Metrics.Single(m => m.Metric == "Vibration");
+        kpis.Metrics.Single(m => m.Metric == "Vibration");  // m represents one MetricKpi result.
 
+    // ============================================================
+    // TEST 1: AVERAGE
+    // ============================================================
+
+    // Fact marks a runnable test.
+    // Arrange three samples, call Calculate, then assert the mean (1 + 2 + 3) / 3 = 2 with three
+    // decimal places of precision.
     [Fact]
     public void Average_IsTheMeanOfTheValues()
     {
@@ -24,10 +34,15 @@ public class KpiCalculatorTests
 
         var result = KpiCalculator.Calculate(readings);
 
-        // (1 + 2 + 3) / 3 = 2
         Assert.Equal(2.0, Vibration(result).Average, precision: 3);
     }
 
+    // ============================================================
+    // TEST 2: MAXIMUM
+    // ============================================================
+
+    // Putting the maximum in the middle catches a calculator that simply returns the final
+    // value.
     [Fact]
     public void Max_IsTheBiggestValue()
     {
@@ -38,10 +53,15 @@ public class KpiCalculatorTests
         Assert.Equal(2.5, Vibration(result).Max, precision: 3);
     }
 
+    // ============================================================
+    // TEST 3: DURATION AND SAMPLE COUNT
+    // ============================================================
+
+    // High readings at seconds 1 and 2 contribute intervals [1, 2) and [2, 3).
+    // The two assertions check a sample count and an elapsed duration separately.
     [Fact]
     public void TimeAboveLimit_CountsSecondsAndReadingsOverTheAlarm()
     {
-        // seconds 0..4, values 1.2, 3.4, 3.6, 1.3, 1.2 -> readings at 1 and 2 are over 3.0
         var readings = new List<ReadingDto>
         {
             Reading(0, 1.2), Reading(1, 3.4), Reading(2, 3.6), Reading(3, 1.3), Reading(4, 1.2)
@@ -49,10 +69,16 @@ public class KpiCalculatorTests
 
         var result = KpiCalculator.Calculate(readings);
 
-        Assert.Equal(2, Vibration(result).AlarmCount);
-        Assert.Equal(2.0, Vibration(result).SecondsAboveAlarm, precision: 3);
+        Assert.Equal(2, Vibration(result).AlarmCount);                          // Two samples exceed 3.0.
+        Assert.Equal(2.0, Vibration(result).SecondsAboveAlarm, precision: 3);   // Each contributes one second.
     }
 
+    // ============================================================
+    // TEST 4: EMPTY RUN
+    // ============================================================
+
+    // Even an empty run should have a vibration summary.
+    // This checks the early return that avoids averaging an empty sequence.
     [Fact]
     public void EmptyList_ReturnsZeros()
     {

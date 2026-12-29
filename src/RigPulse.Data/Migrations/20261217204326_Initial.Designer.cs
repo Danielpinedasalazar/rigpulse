@@ -9,6 +9,10 @@ using RigPulse.Data;
 
 #nullable disable
 
+// The migration ID ties this generated target model to Initial.
+// It records the model immediately after that migration.
+// Change the context when evolving the schema.
+// EF can regenerate these comments away.
 namespace RigPulse.Data.Migrations
 {
     [DbContext(typeof(RigPulseDbContext))]
@@ -25,6 +29,13 @@ namespace RigPulse.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            // ------------------------------------------------------------
+            // STEP 1: Describe the columns and keys for each table.
+            // ------------------------------------------------------------
+
+            // Each block describes one entity.
+            // Property<T> pairs a CLR type with column metadata.
+            // HasKey selects the primary key and HasIndex records lookup or uniqueness rules.
             modelBuilder.Entity("RigPulse.Core.Models.Alert", b =>
                 {
                     b.Property<long>("Id")
@@ -62,7 +73,7 @@ namespace RigPulse.Data.Migrations
 
                     b.HasIndex("RunId");
 
-                    b.HasIndex("ReadingId", "Metric")
+                    b.HasIndex("ReadingId", "Metric")  // Together these two values identify one detection.
                         .IsUnique();
 
                     b.ToTable("Alerts");
@@ -88,6 +99,8 @@ namespace RigPulse.Data.Migrations
 
                     b.ToTable("Equipments");
 
+                    // Seed values form part of the model so future migrations can detect changes to the
+                    // equipment list.
                     b.HasData(
                         new
                         {
@@ -140,7 +153,7 @@ namespace RigPulse.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RunId", "Timestamp");
+                    b.HasIndex("RunId", "Timestamp");  // Look up a run's measurements in time order.
 
                     b.ToTable("Readings");
                 });
@@ -167,6 +180,13 @@ namespace RigPulse.Data.Migrations
                     b.ToTable("Runs");
                 });
 
+            // ------------------------------------------------------------
+            // STEP 2: Connect child keys to their parent tables.
+            // ------------------------------------------------------------
+
+            // The second group of blocks links entities.
+            // HasOne names the parent, HasForeignKey picks the child column and OnDelete specifies what
+            // happens when a parent disappears.
             modelBuilder.Entity("RigPulse.Core.Models.Alert", b =>
                 {
                     b.HasOne("RigPulse.Core.Models.Reading", null)
@@ -193,7 +213,7 @@ namespace RigPulse.Data.Migrations
 
             modelBuilder.Entity("RigPulse.Core.Models.Run", b =>
                 {
-                    b.HasOne("RigPulse.Core.Models.Equipment", "Equipment")
+                    b.HasOne("RigPulse.Core.Models.Equipment", "Equipment")  // Run.Equipment points to the parent machine.
                         .WithMany()
                         .HasForeignKey("EquipmentId")
                         .OnDelete(DeleteBehavior.Cascade)

@@ -1,53 +1,71 @@
-using System.Net.Http.Json;
-using RigPulse.Core.Dtos;
+using System.Net.Http.Json;   // Serialize HTTP requests and read JSON responses.
+using RigPulse.Core.Dtos;     // Request and response shapes shared between projects.
 
 namespace RigPulse.Simulator;
 
-// Talks to the RigPulse API. The worker uses this; it never touches HTTP itself
-// "http" is an HTTPClient that .NET gives us already set up with the base address
+// The simulator's HTTP boundary.
+// The primary constructor receives a configured HttpClient and a logger whose category is
+// this class.
+// No database connection is needed here.
 public class RigPulseApiClient(HttpClient http, ILogger<RigPulseApiClient> logger)
 {
-    // Ask the API to start a run for one machine. Returns the new run's Id
-    // Same as pressing Send on POST /api/runs in Scalar
-        // Ask the API to start a run for one machine. Returns the new run's Id.
-    // If the API is not ready yet (it may still be starting), wait and try again.
+    // ============================================================
+    // METHOD 1: START A RUN AND READ ITS GUID
+    // ============================================================
+
+    // The caller provides Equipment.Id and eventually receives Run.Id.
+    // The cancellation token lets host shutdown interrupt network calls and retry delays.
     public async Task<Guid> StartRunAsync(int equipmentId, CancellationToken ct)
     {
-        const int maxAttempts = 10;     // const = a value that never changes
+        const int maxAttempts = 10;   // The first request counts as attempt 1.
 
-        // no stop condition here: we leave the loop with "return" (success)
-        // or with the error being thrown (after the last attempt)
+        // The empty middle clause means there is no loop condition.
+        // Success returns immediately.
+        // On the tenth HTTP failure the catch filter fails and the exception leaves this method.
         for (int attempt = 1; ; attempt++)
         {
             try
             {
+                // Serialize CreateRunRequest to JSON.
+                // Await resumes when the HTTP operation finishes.
+                // EnsureSuccessStatusCode throws HttpRequestException for a response outside 200–299.
                 var response = await http.PostAsJsonAsync("/api/runs", new CreateRunRequest(equipmentId), ct);
-                response.EnsureSuccessStatusCode();
+                response.EnsureSuccessStatusCode();  // A non-2xx status enters the HTTP error path.
 
+                // Read just the Id property from the returned JSON.
+                // The ! suppresses a nullable warning at compile time.
+                // It cannot prevent a null dereference if the body represents null.
                 var run = await response.Content.ReadFromJsonAsync<RunResponse>(ct);
-                return run!.Id;     // success: leave the method
+                return run!.Id;               // Return only the new session key to Worker.
             }
-            // "when" = only catch the error if this is NOT the last attempt.
-            // On the last attempt the error is not caught, so it stops the app with a clear message.
+            // Only matching HTTP errors on attempts 1 through 9 are retried.
+            // The logger fills the placeholders from the following arguments.
+            // Task.Delay waits without blocking a thread.
             catch (HttpRequestException ex) when (attempt < maxAttempts)
             {
                 logger.LogWarning(
                     "API not ready (attempt {Attempt}/{Max}): {Message}. Trying again in 3 seconds",
                     attempt, maxAttempts, ex.Message);
 
-                await Task.Delay(TimeSpan.FromSeconds(3), ct);  // wait 3 s without blocking
+                await Task.Delay(TimeSpan.FromSeconds(3), ct);  // Cancellation can interrupt this wait.
             }
         }
     }
 
-    // Send a batch of readings. Same as POST /api/readings in Scalar
+    // ============================================================
+    // METHOD 2: UPLOAD A BATCH OF READINGS
+    // ============================================================
+
+    // This Task has no result value.
+    // Send a JSON array and let Worker decide whether to retain it on failure.
+    // The response's saved count is unused.
     public async Task SendReadingsAsync(List<ReadingDto> batch, CancellationToken ct)
     {
         var response = await http.PostAsJsonAsync("/api/readings", batch, ct);
-        response.EnsureSuccessStatusCode();
+        response.EnsureSuccessStatusCode();  // An HTTP failure propagates to Worker.
     }
 
-    // Only the part of the API answer we care about: the Id
-    // private = only this class uses it
+    // Private restricts this small response shape to the client.
+    // Extra run fields in the server response are unnecessary for subsequent uploads.
     private record RunResponse(Guid Id);
 }

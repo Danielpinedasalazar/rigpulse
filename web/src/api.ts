@@ -1,92 +1,140 @@
-import type { Alert, Equipment, Run, RunKpis, Severity, Reading, AskResponse } from './types'
+// This module translates UI actions into HTTP requests.
+// Type-only imports describe the expected responses without adding JavaScript dependencies
+// to the bundle.
+import type { Alert, Equipment, Run, RunKpis, Severity, Reading, AskResponse } from './types'  // TypeScript shapes for API data.
 
-// A helper for every GET.
-// async = this function waits for things. It returns a Promise (C#: Task).
-// <T> = "the type I'll get back", chosen by whoever calls it (like generics in C#).
+// ============================================================
+// SECTION 1: READ AND PARSE A JSON RESPONSE
+// ============================================================
+
+// T stands for the expected result type, chosen by each caller.
+// For getJson<Equipment[]> the promise resolves to an array of machines.
+// An async function reports failures through a rejected promise.
 async function getJson<T>(url: string): Promise<T> {
-    // await = pause here until the API answers.
+    // A path beginning with a slash uses the page's origin.
+    // Vite locally or nginx in Docker forwards /api to ASP.NET.
+    // Await pauses this function until a Response arrives while the browser can continue
+    // rendering.
     const response = await fetch(url)
 
-    // fetch does NOT fail by itself on a 404 or 500, so we check it.
-    // response.ok = true for status 200-299.
+    // fetch can resolve normally for HTTP errors such as 404.
+    // Throwing for a non-2xx status lets TanStack Query treat it as a failed request.
+    // The template string inserts the URL and status.
     if (!response.ok) {
-        // `...${x}...` = text with variables inside (C#: $"...{x}...").
         throw new Error(`GET ${url} failed: ${response.status}`)
     }
 
-    // Turns the JSON text into objects.
+    // Read and parse the JSON body asynchronously.
+    // The outer promise adopts that result.
+    // The generic T tells the compiler what we expect, without checking the parsed fields.
     return response.json()
 }
 
-// GET /api/equipment: T is Equipment[] here.
+// ============================================================
+// SECTION 2: GET THE MACHINE INVENTORY
+// ============================================================
+
+// Return the promise directly.
+// The API queries Equipments, and several pages share this result under the same query key.
 export function getEquipment() {
     return getJson<Equipment[]>('/api/equipment')
 }
 
-// GET /api/alerts with optional filters. An empty text '' means "no filter".
+// ============================================================
+// SECTION 3: FILTER ALERTS BY SEVERITY, MACHINE AND TIME
+// ============================================================
+
+// Each select element produces text.
+// An empty string represents an unrestricted filter.
+// URLSearchParams handles escaping and joins supplied filters into a query string.
 export function getAlerts(severity: Severity | '', equipmentId: string, hours: string) {
-    // URLSearchParams builds the "?severity=Critical&equipmentId=1" part of the address.
     const params = new URLSearchParams()
 
-    // In an if, '' counts as false, so empty filters are not added.
-    if (severity) params.set('severity', severity)
-    if (equipmentId) params.set('equipmentId', equipmentId)
+    // An empty string is falsy.
+    // For Critical and machine "2", these checks add severity=Critical&equipmentId=2.
+    // The API binds the second value to a nullable integer.
+    if (severity) params.set('severity', severity)            // Example: severity=Critical
+    if (equipmentId) params.set('equipmentId', equipmentId)   // Example: equipmentId=2
 
     if (hours) {
-        // Date.now() = milliseconds. Subtract the hours to get "since when".
+        // Date.now() counts milliseconds since the Unix epoch.
+        // Convert "24" to a number and subtract 86,400,000 ms. toISOString sends the cutoff in UTC.
+        // The server compares it to Alert.CreatedAt.
         const from = new Date(Date.now() - Number(hours) * 60 * 60 * 1000)
-        // toISOString = "2026-12-23T15:00:00.000Z", a format C# understands.
-        params.set('from', from.toISOString())
+        params.set('from', from.toISOString())  // The browser sends an ISO string ending in Z for UTC.
     }
 
+    // The string interpolation calls params.toString().
+    // Each new fetch recalculates the rolling time window, even if the hours selection stays the
+    // same.
     return getJson<Alert[]>(`/api/alerts?${params}`)
 }
 
-// POST /api/alerts/{id}/ack: marks one alert as seen
+// ============================================================
+// SECTION 4: ACKNOWLEDGE AN ALERT
+// ============================================================
+
+// The route contains Alert.id.
+// POST asks the API to set Acknowledged to true.
+// A successful 204 response has no JSON body, so this async function resolves without a
+// value.
 export async function acknowledgeAlert(id: number) {
-    // the second argument of fetch holds the options. Without it, fetch does a GET
     const response = await fetch(`/api/alerts/${id}/ack`, {method: 'POST'})
 
-    // the API answers 204 (done, nothing to send back) or 404 (no such alert)
-    // So there is no response.json here: there's no JSON to read
     if (!response.ok){
         throw new Error(`Acknowledge failed: ${response.status}`)
     }
 }
 
-// The runs of one machine, newest first
+// ============================================================
+// SECTION 5: GET RUNS, STATISTICS AND CHART SAMPLES
+// ============================================================
+
+// Filter sessions by Equipment.id.
+// The API orders them by StartedAt descending, which is why EquipmentDetail can use index 0
+// for the latest run.
 export function getRuns(equipmentId: number) {
     return getJson<Run[]>(`/api/runs?equipmentId=${equipmentId}`)
 }
 
-// The KPI's of one run. The API calculates them from the database
+// Here the path contains Run.id, a GUID string.
+// The server summarizes the entire session and returns one RunKpis object.
 export function getRunKpis(runId: string) {
     return getJson<RunKpis>(`/api/runs/${runId}/kpis`)
 }
 
-// The newest 600 readings of one run, oldest first.
+// The server takes the newest 600 samples at most, then returns them oldest first for the
+// charts.
+// This window can be shorter than the period covered by the KPI table.
 export function getRunReadings(runId: string) {
     return getJson<Reading[]>(`/api/runs/${runId}/readings?last=600`)
 }
 
-// POST /api/ask with { question: "..." }
+// ============================================================
+// SECTION 6: ASK A QUESTION OR REQUEST A REPORT
+// ============================================================
+
+// POST a single question.
+// The Content-Type header describes the body and JSON.stringify converts the shorthand
+// object { question } into the text ASP.NET binds to AskRequest.
 export async function askQuestion(question: string): Promise<AskResponse> {
     const response = await fetch('/api/ask', {
-        method: 'POST',
-        // Tell the API "the body is JSON". Without it, the API rejects the request
-        headers: { 'Content-Type': 'application/json' },
-        //objects -> JSON text. { question } is short for { question: question }
-        body: JSON.stringify({ question }),
+        method: 'POST',                                    // Send the question in the HTTP body.
+        headers: { 'Content-Type': 'application/json' },   // Tell ASP.NET how to read that body.
+        body: JSON.stringify({ question }),                // Example body: {"question":"Which rigs are online?"}
     })
 
-    // 429 = your rate limiter said "too many"
+    // Check 429 first to give rate limiting a specific message.
+    // Other unsuccessful HTTP responses receive the generic error.
+    // AskAi displays the thrown message.
     if (response.status == 429) throw new Error('Too many questions. Wait a minute.')
     if (!response.ok) throw new Error('No answer. Are the API and Ollama running?')
 
-    return response.json()
+    return response.json()            // Resolves to AskResponse with answer and toolsUsed.
 }
 
-// The written summmary of one run. The model may take some seconds
+// The type argument describes a JSON object with a single report string.
+// The API combines C# calculations with a generated sentence of advice.
 export function getRunReport(runId: string) {
     return getJson<{ report: string }>(`/api/runs/${runId}/report`)
 }

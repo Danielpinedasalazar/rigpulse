@@ -1,44 +1,66 @@
-using RigPulse.Simulator; // I want to use code from my simulator folder
+using RigPulse.Simulator;                  // Worker, API client and settings for this executable.
 
-// var = C# guesses the type
-// builder = the thing that prepares the app to run
-// Host = .NET's app starter
-// args = extra words typed agter dotnet run
+// ------------------------------------------------------------
+// STEP 1: Prepare the simulator host and validate the timing settings.
+// ------------------------------------------------------------
+
+// These top-level statements are the simulator's entry point.
+// The host builder reads configuration such as appsettings.json, environment variables and
+// command-line arguments.
 var builder = Host.CreateApplicationBuilder(args);
 
-builder.Services  // Services = the app's toolbox
-    .AddOptions<SimulatorOptions>()     //add my settings class. < > means "of"
-    // Bind = fill it
-    // GetSection = take the "Simulator" part of appsettings.json
-    .Bind(builder.Configuration.GetSection(SimulatorOptions.SectionName))
-    // Validate = a rule. "o" = a name for the settings
-    // => = "check this"
-    //If the rule is false, show the message
+// Register typed settings with dependency injection, the host's system for constructing
+// objects and supplying their dependencies.
+// Bind matches property names to configuration keys.
+builder.Services
+    .AddOptions<SimulatorOptions>()
+    .Bind(builder.Configuration.GetSection(SimulatorOptions.SectionName))  // Map configuration keys to public option properties.
+    // The pattern includes both endpoints.
+    // There are three seeded equipment IDs.
+    // ValidateOnStart checks these conditions before the worker begins sampling.
     .Validate(o => o.MachineCount is >= 1 and <= 3, "Simulator:MachineCount must be between 1 and 3.")
     .Validate(o => o.IntervalMs >= 100, "Simulator:IntervalMs must be at least 100.")
-    .ValidateOnStart();     // check the rules when the app starts
+    .ValidateOnStart();               // Reject invalid values before the first pass.
 
-builder.Services.AddHostedService<Worker>();    // Run worker in the backgroung
+// ------------------------------------------------------------
+// STEP 2: Register the worker and batch settings.
+// ------------------------------------------------------------
 
-// settings for the API address (same pattern as SimulatorOptions)
-builder.Services 
+// The host will construct Worker and run its ExecuteAsync method when the host starts.
+builder.Services.AddHostedService<Worker>();
+
+// Batching uses its own settings object.
+// Reject intervals below one second at startup.
+builder.Services
     .AddOptions<ApiOptions>()
     .Bind(builder.Configuration.GetSection(ApiOptions.SectionName))
     .Validate(o => o.BatchSeconds >= 1, "Api:BatchSeconds must be at least 1.")
     .ValidateOnStart();
 
-// AddHttpClient = "build an HttpClient for RigPulseApiClient, and hand it to
-// that class whenever it asks for one".
-// The lambda runs once to set the base address from settings.
+// ------------------------------------------------------------
+// STEP 3: Supply a configured HTTP client to the simulator.
+// ------------------------------------------------------------
+
+// Register a typed HTTP client.
+// When one is requested, the callback receives the service provider and a client to
+// configure before RigPulseApiClient receives it.
 builder.Services.AddHttpClient<RigPulseApiClient>((serviceProvider, client) =>
 {
-    // read the Api settings
+    // Resolve IOptions<ApiOptions> and unwrap Value.
+    // A missing required service throws immediately.
     var api = serviceProvider
         .GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiOptions>>().Value;
 
-    // so "/api/runs" later becomes "http://localhost:8080/api/runs"
+    // With the default base address, posting to /api/runs targets
+    // http://localhost:8080/api/runs.
     client.BaseAddress = new Uri(api.BaseUrl);
 });
 
-var host = builder.Build();     // finish preparing: now the app exists
-host.Run();     // Start it. It runs until Crtl + C
+// ------------------------------------------------------------
+// STEP 4: Start the background service.
+// ------------------------------------------------------------
+
+// Build creates the host from the registrations.
+// Run starts it and waits for shutdown.
+var host = builder.Build();
+host.Run();

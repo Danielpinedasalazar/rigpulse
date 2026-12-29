@@ -9,11 +9,21 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace RigPulse.Data.Migrations
 {
     /// <inheritdoc />
+    // This migration records the first schema change.
+    // The companion Designer file supplies the other part of this class.
+    // Up describes installation and Down describes rollback.
     public partial class Initial : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // ------------------------------------------------------------
+            // STEP 1: Create equipment, runs, readings and alerts in dependency order.
+            // ------------------------------------------------------------
+
+            // Create parents before children.
+            // The columns lambda describes SQL types and nullability.
+            // IdentityByDefault lets PostgreSQL generate an integer key when an insert omits it.
             migrationBuilder.CreateTable(
                 name: "Equipments",
                 columns: table => new
@@ -28,6 +38,9 @@ namespace RigPulse.Data.Migrations
                     table.PrimaryKey("PK_Equipments", x => x.Id);
                 });
 
+            // Runs uses a UUID key supplied by the API.
+            // Its required equipment key points to Equipments.Id.
+            // Cascade means deleting a parent also deletes its dependent rows.
             migrationBuilder.CreateTable(
                 name: "Runs",
                 columns: table => new
@@ -48,6 +61,9 @@ namespace RigPulse.Data.Migrations
                         onDelete: ReferentialAction.Cascade);
                 });
 
+            // Each reading gets a generated bigint key.
+            // Its RunId must match an existing run.
+            // The five double precision columns hold one sample together.
             migrationBuilder.CreateTable(
                 name: "Readings",
                 columns: table => new
@@ -73,6 +89,8 @@ namespace RigPulse.Data.Migrations
                         onDelete: ReferentialAction.Cascade);
                 });
 
+            // Each alert references both its run and its triggering reading.
+            // Severity is stored as an integer and Acknowledged as a boolean.
             migrationBuilder.CreateTable(
                 name: "Alerts",
                 columns: table => new
@@ -105,6 +123,12 @@ namespace RigPulse.Data.Migrations
                         onDelete: ReferentialAction.Cascade);
                 });
 
+            // ------------------------------------------------------------
+            // STEP 2: Insert the initial inventory.
+            // ------------------------------------------------------------
+
+            // Each row of this rectangular array supplies Id, Name and Type in the declared column
+            // order.
             migrationBuilder.InsertData(
                 table: "Equipments",
                 columns: new[] { "Id", "Name", "Type" },
@@ -115,6 +139,12 @@ namespace RigPulse.Data.Migrations
                     { 3, "Rig Charlie", "Draw works" }
                 });
 
+            // ------------------------------------------------------------
+            // STEP 3: Add indexes to enforce uniqueness and support queries.
+            // ------------------------------------------------------------
+
+            // Only the first index below is unique.
+            // The remaining indexes help find related rows without forbidding repeated keys.
             migrationBuilder.CreateIndex(
                 name: "IX_Alerts_ReadingId_Metric",
                 table: "Alerts",
@@ -140,6 +170,12 @@ namespace RigPulse.Data.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // ------------------------------------------------------------
+            // STEP 4: Remove dependent tables first during rollback.
+            // ------------------------------------------------------------
+
+            // Rollback drops children first to respect foreign keys.
+            // Dropping these tables also removes their data.
             migrationBuilder.DropTable(
                 name: "Alerts");
 

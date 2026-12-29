@@ -1,11 +1,10 @@
 namespace RigPulse.Api.Ai;
 
-// The settings of the local AI model, read from the "AI:Ollama" section of the configuration
+// Program binds AI → Ollama to these properties.
+// Endpoint is the address reached by the API process and Model is the requested model name.
+// These defaults apply when no override is supplied.
 public class OllamaOptions
 {
-    // Where Ollama is listening. This default is used when no setting is given
-    public string Endpoint { get; set; } = "http://localhost:11434";
-
-    // Which model to use (the one in "ollama list")
-    public string Model { get; set; } = "llama3.2";
+    public string Endpoint { get; set; } = "http://localhost:11434";   // Address reached from the API process.
+    public string Model { get; set; } = "llama3.2";                    // Model name passed to OllamaApiClient.
 }

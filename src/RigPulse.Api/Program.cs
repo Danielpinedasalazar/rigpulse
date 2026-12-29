@@ -1,96 +1,137 @@
-using Microsoft.EntityFrameworkCore;    // for UseNpgsql
-using RigPulse.Data;                    // for RigPulseDbContext
-using RigPulse.Api.Endpoints;           // for MapEquipmentEndpoints
-using Scalar.AspNetCore;                // for MapScalarApiReferenc
-using System.Text.Json.Serialization;
-using RigPulse.Api.Hubs;
-using RigPulse.Api;
-using Microsoft.Extensions.AI;          // for AddChatClient and UseFunctionInvocation
-using OllamaSharp;                      // for OllamaApiClient
-using RigPulse.Api.Ai;                  // for OllamaOptions
-using Microsoft.AspNetCore.RateLimiting;    // for AddFixedWindowLimiter
+// Using directives bring names and extension methods into scope.
+// For example, RigPulse.Api.Endpoints lets the app call the route mapping methods below.
+using Microsoft.EntityFrameworkCore;       // EF Core queries and database mapping methods.
+using RigPulse.Data;                       // RigPulseDbContext gives access to PostgreSQL through EF Core.
+using RigPulse.Api.Endpoints;              // Extension methods that register HTTP routes.
+using Scalar.AspNetCore;                   // Interactive API reference in development.
+using System.Text.Json.Serialization;      // JsonStringEnumConverter writes enum names in JSON.
+using RigPulse.Api.Hubs;                   // TelemetryHub connects the API to live dashboard clients.
+using RigPulse.Api;                        // AlertPublisher runs alongside the HTTP server.
+using Microsoft.Extensions.AI;             // Chat client registration and function invocation.
+using OllamaSharp;                         // OllamaApiClient communicates with the model server.
+using RigPulse.Api.Ai;                     // Ollama settings and the tools available to the model.
+using Microsoft.AspNetCore.RateLimiting;   // Fixed-window request limits.
 
-// prepare the web app
+// API entry point.
+// Top-level statements run in order at startup.
+// Register dependencies first, build the server, then connect incoming requests to handlers.
+// var infers a fixed type from the expression on the right.
 var builder = WebApplication.CreateBuilder(args);
 
-// adds a description page of your API
+// ------------------------------------------------------------
+// STEP 1: Register API documentation and JSON serialization.
+// ------------------------------------------------------------
+
+// Register the service that describes HTTP routes in OpenAPI format.
+// The development block later exposes the document.
 builder.Services.AddOpenApi();
 
-// same enum-as-text rule, this time for the SignalR messages
+// SignalR handles live connections.
+// It has its own JSON settings, so configure enum conversion here and again for HTTP.
+// The browser compares severity with the string "Critical".
 builder.Services.AddSignalR()
     .AddJsonProtocol(o =>
         o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
-// send enums as text ("critical") and not as numbers (2) in the JSON
-builder.Services.ConfigureHttpJsonOptions(o => 
+builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
-//put the database connection in the toolbox
-builder.Services.AddDbContext<RigPulseDbContext>(o => 
-    o.UseNpgsql(builder.Configuration.GetConnectionString("Db")));  // Use postgreSQL at Db
+// ------------------------------------------------------------
+// STEP 2: Connect the API to PostgreSQL and start the alert publisher with the host.
+// ------------------------------------------------------------
 
+// Register one EF context per dependency injection scope, typically one HTTP request.
+// UseNpgsql selects PostgreSQL and reads the connection string under ConnectionStrings → Db.
+builder.Services.AddDbContext<RigPulseDbContext>(o =>
+    o.UseNpgsql(builder.Configuration.GetConnectionString("Db")));
+
+// The API hosts a background publisher alongside its request handlers.
+// A separate executable detects spikes and inserts the alerts this publisher reads.
 builder.Services.AddHostedService<AlertPublisher>();
 
-// Read the "AI:Ollama" settings into an OllamaOptions object.
-// GetSection = that part of the settings. Get<T> = turn it into a T.
-// ?? new OllamaOptions() = if the section doesn't exist, use the defaults.
+// ------------------------------------------------------------
+// STEP 3: Configure the model client and its callable tools.
+// ------------------------------------------------------------
+
+// Bind the nested AI settings to an options object.
+// If binding returns null, ?? constructs the defaults.
+// These settings identify a server and model.
 var ollama = builder.Configuration.GetSection("AI:Ollama").Get<OllamaOptions>()
     ?? new OllamaOptions();
 
-// Put an IChatClient in the toolbox. IChatClient = "something you can chat with".
-// The rest of the code only knows this interface, so later we can swap
-// Ollama for Azure OpenAI by changing just these lines.
+// Register an IChatClient backed by Ollama.
+// Function invocation lets the client execute tools offered by a request and feed their
+// results back into the conversation.
+// Logging wraps the client.
 builder.Services
-    // the real client that talks to Ollama
     .AddChatClient(new OllamaApiClient(new Uri(ollama.Endpoint), ollama.Model))
-    // when the model asks for one of our C# methods, run it and give it the result
     .UseFunctionInvocation()
-    // write what happens to the logs
     .UseLogging();
 
-// Scoped = a new RigPulseTools for each request, like the DbContext it uses.
+// A request gets a RigPulseTools instance using its scoped database context.
+// This keeps EF's tracked objects scoped to that request.
 builder.Services.AddScoped<RigPulseTools>();
 
-// The "ask" rule: 10 requests in each window of 1 minute.
+// ------------------------------------------------------------
+// STEP 4: Define the shared AI request limit.
+// ------------------------------------------------------------
+
+// Configure the named ask policy.
+// It permits ten requests per fixed minute window and rejects excess requests with HTTP 429.
+// There is no per-user partition here.
 builder.Services.AddRateLimiter(o =>
 {
-    o.RejectionStatusCode = 429;            // 429 = "too many requests"
+    o.RejectionStatusCode = 429;      // HTTP 429 means Too Many Requests.
     o.AddFixedWindowLimiter("ask", w =>
     {
-        w.PermitLimit = 10;
-        w.Window = TimeSpan.FromMinutes(1);
+        w.PermitLimit = 10;                   // Allow ten requests across the named policy.
+        w.Window = TimeSpan.FromMinutes(1);   // Reset the allowance each minute.
     });
 });
 
-var app = builder.Build();      // the app now exists
+// ------------------------------------------------------------
+// STEP 5: Build the application and optionally migrate the database.
+// ------------------------------------------------------------
 
-// If the setting Database:MigrateOnStartup is true, create/update the tables now.
-// A missing setting counts as false, so a normal "dotnet run" does nothing here.
+// Build turns configuration and service registrations into the WebApplication used for
+// routing.
+var app = builder.Build();
+
+// If enabled, create a temporary scope outside a request, apply pending database migrations,
+// then dispose the scope and context at the closing brace.
 if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
-    // The DbContext lives in a "scope" (a short-lived work area).
-    // Normally ASP.NET makes one per web request; at startup there is no request,
-    // so we make one ourselves. "using" = clean it up when this block ends.
     using var scope = app.Services.CreateScope();
 
-    // take a RigPulseDbContext out of the toolbox
     var db = scope.ServiceProvider.GetRequiredService<RigPulseDbContext>();
 
-    // = what "dotnet ef database update" does: apply the migrations that are missing
-    db.Database.Migrate();
+    db.Database.Migrate();            // Apply migrations missing from the target database.
 }
 
-if (app.Environment.IsDevelopment())    // Only in this Pc, not online
+// ------------------------------------------------------------
+// STEP 6: Register routes and start serving requests.
+// ------------------------------------------------------------
+
+// Development is an environment name.
+// Here it enables the OpenAPI document and the interactive Scalar reference.
+if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference();        // the page with buttons, at /scalar
+    app.MapOpenApi();              // Expose the machine-readable route descriptions.
+    app.MapScalarApiReference();   // Display the interactive browser for those routes.
 }
 
-app.MapEquipmentEndpoints();    // turn on the /api/equipment endpoints 
-app.MapRunEndpoints();          // turn on the /api/run  
-app.MapReadingEndpoints();      // turn on the /api/readings
-app.MapAlertEndpoints();        // turn on the /api/alerts endpoints
-app.UseRateLimiter();           // turn the limiter on
-app.MapAskEndpoints();          // turn on /api/ask
-app.MapHub<TelemetryHub>("/hubs/telemetry");       // Browsers connects at this address
-app.Run();                      // Start listening
+// These extension methods register route handlers.
+// Their lambdas run later when an HTTP request matches the method and path.
+app.MapEquipmentEndpoints();   // List the machines.
+app.MapRunEndpoints();         // Start, end and list monitoring sessions.
+app.MapReadingEndpoints();     // Save readings, get history and calculate KPIs.
+app.MapAlertEndpoints();       // Read or acknowledge alerts.
+// Enable rate limiting middleware.
+// RequireRateLimiting inside MapAskEndpoints selects the named policy for the question and
+// report routes.
+app.UseRateLimiter();
+app.MapAskEndpoints();                // Register the question and report handlers.
+// React's useTelemetry hook connects to this path.
+// Run then starts serving traffic and waits for shutdown.
+app.MapHub<TelemetryHub>("/hubs/telemetry");
+app.Run();                            // Keep the server running until shutdown.

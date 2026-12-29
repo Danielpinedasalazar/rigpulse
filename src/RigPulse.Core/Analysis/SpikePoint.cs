@@ -1,10 +1,11 @@
 namespace RigPulse.Core.Analysis;
 
-// One spike that ML.NET found in a list of numbers
-// Example: new SpikePoint(Intex: 150, value: 3.9, Score: 3.9)
+// A detector result refers to a position in the caller's ordered list.
+// Index 0 means its first sample.
+// Value preserves the original double and Score copies the raw ML.NET output.
+// Only the caller knows the database reading ID.
 public record SpikePoint(
-    // The analyzer uses this to find the matching Reading
-    int Index,          // position in the list we gave it (0 = first number)
-    double Value,       // the number itself, e.g the vibration 3.9
-    double Score        // how strange it is: bigger = stranger
+    int Index,      // Zero-based position in the ordered sensor series.
+    double Value,   // Original measurement before conversion to float.
+    double Score    // Raw score from the detector.
 );

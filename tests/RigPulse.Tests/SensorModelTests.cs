@@ -1,45 +1,50 @@
-using RigPulse.Core;            // For limits
-using RigPulse.Core.Simulation; // For SensorModel and FaultKind
+using RigPulse.Core;              // Shared sensor limits and alarm rules.
+using RigPulse.Core.Simulation;   // SensorModel and simulated fault types.
 
 namespace RigPulse.Tests;
 
-// A group of tests about SensorModel
+// Test the generator directly.
+// A fixed random seed makes the sequence reproducible for the same implementation.
+// Setting faultEvery to zero disables spontaneous faults.
 public class SensorModelTests
 {
-    [Fact] // a lebel: "this method is a test"
+    // ============================================================
+    // TEST 1: NORMAL OPERATION
+    // ============================================================
+
+    // Fact marks a test for xUnit.
+    // Generate 1000 consecutive samples on the same model to exercise changing drift and noise.
+    // Only vibration and temperature are asserted here.
+    [Fact]
     public void HealthyMachine_StaysInNormalRange()
     {
-        // 1. Prepare
-        // machine 0, faultEvery 0 = never breaks
-        // new Random(42) = "random" numbers that are the same every run
         var model = new SensorModel(0, faultEvery: 0, new Random(42));
 
-        // repeat 1000 times
         for (int i = 0; i < 1000; i++)
         {
-            // 2. DO: get one reading (made-up session ID, current time)
             var reading = model.Next(Guid.NewGuid(), DateTimeOffset.UtcNow);
 
-            // 3. Check: Asssert
-            // True = "This must be yes, or the test fails"
             Assert.True(Limits.Vibration.IsNormal(reading.Vibration));
             Assert.True(Limits.Temperature.IsNormal(reading.Temperature));
         }
     }
 
+    // ============================================================
+    // TEST 2: FORCED VIBRATION SPIKE
+    // ============================================================
+
+    // Force a vibration spike explicitly.
+    // The first Next call must produce a vibration above the alarm threshold for this seed.
+    // This checks generation independently of ML detection.
     [Fact]
     public void VibrationSpike_GoesOverTheAlarmLimit()
     {
-        // Prepare: a machone that only breaks when we tell it to
         var model = new SensorModel(0, faultEvery: 0, new Random(42));
 
-        // break it on purpose
-        model.StartFault(FaultKind.VibrationSpike);
+        model.StartFault(FaultKind.VibrationSpike);  // Bypass random selection and force this state.
 
-        // DO: take one reading
         var reading = model.Next(Guid.NewGuid(), DateTimeOffset.UtcNow);
 
-        // Check: the alarm must go off
-        Assert.True(Limits.Vibration.IsAlarm(reading.Vibration));
+        Assert.True(Limits.Vibration.IsAlarm(reading.Vibration));  // The first affected sample should exceed 3.0.
     }
 }

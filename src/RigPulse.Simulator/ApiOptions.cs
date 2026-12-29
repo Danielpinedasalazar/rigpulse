@@ -1,13 +1,11 @@
 namespace RigPulse.Simulator;
 
-// Settings read from appsettings.json, section "Api"
+// The simulator reads the Api section independently of its sensor settings.
+// BaseUrl identifies the receiving server.
+// BatchSeconds controls how long readings accumulate between send attempts.
 public class ApiOptions
 {
-    public const string SectionName = "Api";
-
-    // where the API lives, e.g. http://localhost:8080
-    public string BaseUrl { get; set; } = "http://localhost:8080";
-
-    // how often we send a batch, in seconds
-    public int BatchSeconds { get; set; } = 5;
+    public const string SectionName = "Api";                         // Matches the Api settings section.
+    public string BaseUrl { get; set; } = "http://localhost:8080";   // Base address for the simulator HTTP client.
+    public int BatchSeconds { get; set; } = 5;                       // Wait five seconds between send attempts.
 }

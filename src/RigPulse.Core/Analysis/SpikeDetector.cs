@@ -1,78 +1,116 @@
-using Microsoft.ML;
-using Microsoft.ML.Data;
-using Microsoft.ML.Transforms.TimeSeries;
+using Microsoft.ML;                         // MLContext and IDataView for the detection pipeline.
+using Microsoft.ML.Data;                    // VectorType describes a prediction column.
+using Microsoft.ML.Transforms.TimeSeries;   // Types for statistical time-series detection.
 
 namespace RigPulse.Core.Analysis;
 
+// Look for unusual positions in one ordered series.
+// This method has no run IDs, timestamps or alarm limits.
+// The analyzer connects results back to readings by index.
 public static class SpikeDetector
 {
-    // What we give to ML.NET: one row = one number
-    // (ML.NET wants a float, a smaller nymber type than double)
+    // ------------------------------------------------------------
+    // STEP 1: Describe the input row and prediction vector.
+    // ------------------------------------------------------------
+
+    // ML.NET expects one single-precision number per row.
+    // A float uses less precision than the double held by Reading.
     public class Input
     {
         public float Value { get; set; }
     }
 
-    // What ML.NET gives back for each row: 3 numbers in an array
-    // [0] = spike flag (1 = spike, 0 = normal)
-    // [1] = score (how strange)
-    // [3] = p-value (chance this is only normal noise: small = strange)
+    // VectorType describes the expected three-element column.
+    // [] initializes the property to an empty array until ML.NET supplies a row.
     public class Output
     {
-        [VectorType(3)]       // "this array always has exactly 3 numbers
+        [VectorType(3)]
         public double[] Prediction { get; set; } = [];
     }
 
-    // The one public door: numbers in, spikes out
-    // confidence 99 = "only flag values that have less than 1% chance of being normal noise"
-    // historyLength = how many of the latest numbers ML.NET remembers as "normal"
+    // ------------------------------------------------------------
+    // STEP 2: Check whether the series contains enough observations.
+    // ------------------------------------------------------------
+
+    // The optional parameters default to confidence 99 and 30 observations for p-value history.
+    // Confidence controls sensitivity.
+    // It does not tell us the probability of a machine failure.
     public static List<SpikePoint> Detect(
-        IReadOnlyList<double> values,
-        double confidence = 99,
-        int historyLength = 30
+        IReadOnlyList<double> values,   // Measurements for one sensor in time order.
+        double confidence = 99,         // Detector confidence setting.
+        int historyLength = 30          // Number of observations used for p-value history.
     )
     {
-        // too few numbers to know what "normal" looks like: nothing to report
+        // RigPulse skips short series completely.
+        // Exactly 30 points pass this guard at the default setting.
         if (values.Count < historyLength)
         {
             return [];
         }
 
-        // MLContext = the ML.NET toolbox
-        // seed: 0 = same random choices every time
+        // ------------------------------------------------------------
+        // STEP 3: Convert the series into an ML.NET data view.
+        // ------------------------------------------------------------
+
+        // Create a fresh ML.NET context with a fixed seed for this call.
+        // No detector state is carried from the previous analyzer pass.
         var ml = new MLContext(seed: 0);
 
-        // put our numbers in a table that ML.NET understands
-        // Select turns each double into an Input row
-        // IDataView: ML.NET own kind of table. We load our list into one, run the job and read the answe back
+        // Select creates one Input per value in the original order.
+        // The explicit (float) conversion may round.
+        // IDataView exposes the sequence as a table ML.NET can read.
         IDataView data = ml.Data.LoadFromEnumerable(
+            // v represents one double. Each Input stores a single float after the explicit cast.
             values.Select(v => new Input { Value = (float)v })
         );
 
-        //describe the job: "look at the column Value, write the answer in the column Prediction"
+        // ------------------------------------------------------------
+        // STEP 4: Specify the detection settings.
+        // ------------------------------------------------------------
+
+        // IID means independent and identically distributed.
+        // The detector compares values against recent history under that assumption. nameof supplies
+        // column names from C# properties, so renaming them also changes these strings.
         var pipeline = ml.Transforms.DetectIidSpike(
-            outputColumnName: nameof(Output.Prediction),
-            inputColumnName: nameof(Input.Value),
-            confidence: confidence,
-            pvalueHistoryLength: historyLength
+            outputColumnName: nameof(Output.Prediction),   // Name of the result column.
+            inputColumnName: nameof(Input.Value),          // Input.Value supplies the float.
+            confidence: confidence,                        // Pass the caller’s confidence setting.
+            pvalueHistoryLength: historyLength             // Use the caller’s history length.
         );
 
-        // Fit = prepare the job. Transform = run it over our numbers
+        // ------------------------------------------------------------
+        // STEP 5: Apply the transformer and read each prediction.
+        // ------------------------------------------------------------
+
+        // Fit prepares the transformer.
+        // Transform describes a view with predictions.
+        // Enumerating it below actually reads the rows.
         IDataView transformed = pipeline.Fit(data).Transform(data);
 
-        // turn the result table back into normal C# list of Output
+        // Materialize a List<Output>.
+        // With reuseRowObject false, each list entry retains its own prediction instead of sharing a
+        // mutable row.
         var predictions = ml.Data
             .CreateEnumerable<Output>(transformed, reuseRowObject: false)
             .ToList();
 
-        // keep only the position where the flag is 1
+        // ------------------------------------------------------------
+        // STEP 6: Keep only the flagged positions.
+        // ------------------------------------------------------------
+
         var spikes = new List<SpikePoint>();
+        // Prediction i corresponds to input i.
+        // The three slots are [0] spike flag, [1] raw score and [2] p-value.
+        // Only the flag decides which positions survive.
         for (int i = 0; i < predictions.Count; i++)
         {
-            double[] p = predictions[i].Prediction;
-            if(p[0] == 1)
+            double[] p = predictions[i].Prediction;   // p belongs to the sample at index i.
+            if(p[0] == 1)                             // 1 marks a spike. The raw score is stored separately.
             {
-                spikes.Add(new SpikePoint(i, values[i], p[1]));     // position, value, score
+                // Keep the original double and the raw score.
+                // The analyzer uses Index to recover Reading.Id and compares Value against the alarm
+                // threshold.
+                spikes.Add(new SpikePoint(i, values[i], p[1]));
             }
         }
 

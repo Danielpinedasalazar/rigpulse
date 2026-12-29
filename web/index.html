@@ -1,13 +1,18 @@
 <!doctype html>
 <html lang="en">
+  <!-- STEP 1: Set the encoding, browser tab icon and viewport. -->
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Let responsive layouts use the device width on mobile browsers. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>web</title>
   </head>
+  <!-- STEP 2: Provide a mount point and load the React entry module. -->
   <body>
+    <!-- React mounts the component tree here. The ID must match the lookup in main.tsx. -->
     <div id="root"></div>
+    <!-- Vite resolves this module and its imports into production assets during the build. -->
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
