@@ -4,8 +4,8 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 
 ## Status
 
-- Current day: **Day 12 — Terraform: Container Apps and jobs** (planned Mon Jan 4)
-- Last finished: Day 11 (finished Tue Dec 29)
+- Current day: **Day 13 — GitHub Actions CI/CD with OIDC** (planned Tue Jan 5)
+- Last finished: Day 12 (finished Tue Dec 29)
 
 ## Days
 
@@ -20,7 +20,7 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - [x] Day 9 — AI assistant with function calling (Ollama) (done Dec 28)
 - [x] Day 10 — AI in the dashboard, full local stack (v0.2) (done Dec 28)
 - [x] Day 11 — Terraform: base Azure infrastructure and PostgreSQL (done Dec 29)
-- [ ] Day 12 — Terraform: Container Apps and jobs
+- [x] Day 12 — Terraform: Container Apps and jobs (done Dec 29)
 - [ ] Day 13 — GitHub Actions CI/CD with OIDC
 - [ ] Day 14 — Observability, Azure OpenAI, hardening
 - [ ] Day 15 — README, demo video, v1.0 release
@@ -43,3 +43,4 @@ Claude Code updates this file when a step or day is finished. Newest notes at th
 - Dec 28: Day 9 done. `RigPulseTools` (4 read-only tools), `POST /api/ask` (500-character limit, 60 s timeout, 10 per minute) and `GET /api/runs/{id}/report`. Verified: "most vibration alerts today" answered Rig Alpha with 71, matching the database, and listed `GetAlerts`. `llama3.2` mislabeled numbers in the report, so C# writes the 4 number lines and the model writes only the advice line. The limits and timeout were not tested.
 - Dec 28: Day 10 done. Ask AI page (react-markdown), "Generate report" button, `web/Dockerfile` + nginx template (`nginx-unprivileged`, port 3000), `web` service in Compose. Started from an empty volume, all five containers up. Tagged `v0.2`. After the tag: `llama3.2` picked `GetFleetStatus` and invented alert numbers, fixed by removing alert counts from it, clearer tool descriptions, `GetAlerts` first and `Temperature = 0`. Known limit: in a tie it names only one machine.
 - Dec 29: Day 11 done. `infra/`: resource group `rigpulse-rg`, Log Analytics (0.1 GB daily quota), Application Insights (0.1 GB cap), Container Apps environment, PostgreSQL 17 server (B1ms) with database `rigpulse` and firewall rules for Azure services and Daniel's IP (`my_ip` in `local.auto.tfvars`, update it if the IP changes). Verified: server Ready, 4 tables plus migration history and the 3 seeded machines in the cloud DB, `terraform plan` shows no changes. Also deleted an old unrelated VM group (`rg-dw-eia`) that was using about $26 a month of credit.
+- Dec 29: Day 12 done. Four public `linux/amd64` images in GHCR (tag `v0.3`). Container apps `rigpulse-api` and `rigpulse-web` (0 to 1 replicas), jobs `rigpulse-analyzer` (every 10 minutes, `--once`) and `rigpulse-simulator` (manual, stops after 30 minutes, so Azure marks it Failed; that is expected). `AI__Provider=None` turns the AI off in the cloud. Azure created the environment in Express mode, which does not support jobs, so an `azapi` PATCH in `container-apps.tf` switches it to `WorkloadProfiles`. Verified: Daniel saw the cards moving at the Azure URL, 1,726 readings for machine 1, 26 alerts, analyzer runs Succeeded, `terraform plan` shows no changes. Left out: managed identity (not needed yet, the images are public and the DB uses a password secret) and the Application Insights connection string (Day 14). Still to confirm: the $5 budget alert.
