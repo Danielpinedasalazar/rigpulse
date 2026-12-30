@@ -1,0 +1,54 @@
+# The name you see in the "Actions" tab on GitHub.
+name: CI
+
+# When to run: on a push to main, and on every pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# This workflow can only read the code, not change the repo.
+permissions:
+  contents: read
+
+# A job is a list of steps that runs on its own machine.
+# These two jobs run at the same time.
+jobs:
+  dotnet:
+    # The temporary Linux machine that GitHub lends us.
+    runs-on: ubuntu-latest
+    steps:
+      # uses = run an action that someone already made.
+      # This one downloads your repo, because the machine starts without it.
+      - uses: actions/checkout@v7
+
+      # Installs .NET 10. with = the settings for the action.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # run = a normal terminal command. If it fails, the job stops and turns red.
+      - run: dotnet build -c Release
+
+      # --no-build: test what we just built, don't build it again.
+      - run: dotnet test -c Release --no-build
+
+  web:
+    runs-on: ubuntu-latest
+    # Every "run" in this job starts inside web/.
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same Node version as your web Dockerfile.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      # npm ci installs the exact versions in package-lock.json.
+      # npm install could change that file; npm ci never does.
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
