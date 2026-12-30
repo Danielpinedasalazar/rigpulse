@@ -1,36 +1,62 @@
-# The shared place where the API, web and jobs will run.
-# It's empty for now: we add the containers on Day 12.
-resource "azurerm_container_app_environment" "main" {
-  name                = "${var.prefix}-env"
-  resource_group_name = azurerm_resource_group.main.name
-  location            = azurerm_resource_group.main.location
+# ============================================================
+# CONTAINER APPS: PREPARE THE ENVIRONMENT USED BY FOUR WORKLOADS
+# ============================================================
+#
+# The environment supplies shared infrastructure for the API and dashboard in apps.tf
+# and the analyzer and simulator jobs in jobs.tf. Each has its own container image.
+#
+# Resource group -> Log Analytics workspace -> Container Apps environment
+#                                              |
+#                                              +-> Environment mode update
+#                                              +-> Apps and jobs
 
-  # Send what the containers print to our workspace.
-  # In the cloud, this replaces "docker compose logs".
+# ------------------------------------------------------------
+# STEP 1: Create the environment in the resource group's region.
+# ------------------------------------------------------------
+
+resource "azurerm_container_app_environment" "main" {
+  name                = "${var.prefix}-env"                  # Example: rigpulse-env.
+  resource_group_name = azurerm_resource_group.main.name     # Parent group in main.tf.
+  location            = azurerm_resource_group.main.location # The same region as the group.
+
+  # Choose how to collect container logs, then specify the destination workspace.
+  # .id is the complete Azure resource ID. .name alone would only give "rigpulse-logs".
   logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
 
-  # Consumption = pay only while a container is running.
-  # Azure adds this by itself, so we write it to match.
+  # A workload profile describes the compute available to the workloads in this environment.
+  # Each app and job selects the profile by the name below.
   workload_profile {
-    name                  = "Consumption"
-    workload_profile_type = "Consumption"
+    name                  = "Consumption" # Referenced by workload_profile_name.
+    workload_profile_type = "Consumption" # Azure's compute profile category.
   }
 }
 
-# Azure creates the environment in "Express" mode, which doesn't allow jobs.
-# This changes it to the standard mode.
-resource "azapi_resource_action" "standard_mode" {
-  # What we're changing, and the version of Azure's API to use.
-  type        = "Microsoft.App/managedEnvironments@2026-07-01"
-  resource_id = azurerm_container_app_environment.main.id
+# ------------------------------------------------------------
+# STEP 2: Request workload profiles mode through the Azure API.
+# ------------------------------------------------------------
 
-  # PATCH = change only what's in the body, and leave the rest as it is.
+# AzureRM created the environment above. AzAPI targets that SAME environment by ID.
+# The action sets the environment mode used here for running Container Apps jobs.
+resource "azapi_resource_action" "standard_mode" {
+  # The text before @ identifies the Azure resource type.
+  # The date after @ selects the management API version used for this request.
+  type        = "Microsoft.App/managedEnvironments@2026-07-01"
+  resource_id = azurerm_container_app_environment.main.id # Also establishes creation order.
+
+  # PATCH requests a partial update of the existing resource.
+  # body is a Terraform object that AzAPI serializes into the request payload.
   method = "PATCH"
 
+  # Conceptual JSON payload:
+  # { "properties": { "environmentMode": "WorkloadProfiles" } }
   body = {
     properties = {
-      environmentMode = "WorkloadProfiles" # Azure's name for the standard mode
+      environmentMode = "WorkloadProfiles" # Requested Azure mode, distinct from the profile name.
     }
   }
 }
+
+# The environment's ID can be available before this PATCH has finished.
+# The API and analyzer therefore explicitly depend on azapi_resource_action.standard_mode.
+# The web app and simulator depend on the API through their references to its hostname.

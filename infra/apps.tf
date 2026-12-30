@@ -1,93 +1,164 @@
-# locals = a value we calculate once and reuse with local.name
+# ============================================================
+# SHARED SETTING: BUILD THE POSTGRESQL CONNECTION STRING
+# ============================================================
+
+# locals defines reusable expressions inside this Terraform module.
+# The block is named locals, but references use the singular form local.db_connection.
+#
+# Follow the values from database.tf into the C# application:
+#   Host      = .fqdn, the server's DNS hostname.
+#   Database  = rigpulse, the database created inside that server.
+#   Username  = the server's administrator_login.
+#   Password  = the same generated result used for administrator_password.
+#   Ssl Mode  = Require, so the client requires an encrypted connection.
+#
+# The API and analyzer both need this value. The web app and simulator use HTTP instead.
 locals {
-  # The API and the analyzer both need it.
   db_connection = "Host=${azurerm_postgresql_flexible_server.main.fqdn};Database=rigpulse;Username=rigpulse_admin;Password=${random_password.db.result};Ssl Mode=Require"
 }
 
-# ---------- The API ----------
+# The references above create dependencies on the server and password.
+# Database=rigpulse is literal text. It creates no Terraform dependency on the separate
+# database resource, its firewall rules or the EF Core migrations.
+
+# ============================================================
+# APP 1: HOST THE ASP.NET CORE API
+# ============================================================
+
+# This resource is addressed as azurerm_container_app.api inside Terraform.
+# Azure sees the name calculated below, normally "rigpulse-api".
 resource "azurerm_container_app" "api" {
   name                         = "${var.prefix}-api"
-  resource_group_name          = azurerm_resource_group.main.name
-  container_app_environment_id = azurerm_container_app_environment.main.id # the building it lives in
-  workload_profile_name        = "Consumption"                             # pay only while it runs
-  revision_mode                = "Single"                                  # only one version at a time
+  resource_group_name          = azurerm_resource_group.main.name          # Parent Azure resource group.
+  container_app_environment_id = azurerm_container_app_environment.main.id # Shared hosting environment.
+  workload_profile_name        = "Consumption"                             # Profile from container-apps.tf.
+  revision_mode                = "Single"                                  # One active revision after rollout.
 
-  # A value Azure keeps hidden. The container uses it by name, below.
+  # ------------------------------------------------------------
+  # STEP 1: Store the connection string under an app secret name.
+  # ------------------------------------------------------------
+
+  # name is the lookup key used by secret_name below.
+  # value contains the full connection string. The secret can also exist in Terraform state.
   secret {
     name  = "db-connection"
     value = local.db_connection
   }
 
-  # ingress = the door for requests. Azure gives it an HTTPS URL.
-  ingress {
-    external_enabled = true # reachable from the internet
-    target_port      = 8080 # the port the API listens on, inside the container
+  # ------------------------------------------------------------
+  # STEP 2: Route incoming HTTP requests to the API process.
+  # ------------------------------------------------------------
 
-    # Send 100% of the visits to the newest version.
+  # Ingress is the entry point for incoming requests.
+  # Example: an HTTPS request to the API hostname can reach /api/equipment on port 8080.
+  ingress {
+    external_enabled = true # Expose the API outside the Container Apps environment.
+    target_port      = 8080 # Port used inside the ASP.NET container.
+
+    # A revision is a deployed version of the app's template.
+    # Route all incoming traffic to the latest revision after it becomes ready.
     traffic_weight {
       latest_revision = true
       percentage      = 100
     }
   }
 
-  # template = what to run, and how many copies.
+  # ------------------------------------------------------------
+  # STEP 3: Choose the image, replica range and resources per copy.
+  # ------------------------------------------------------------
+
+  # A replica is a running instance of a revision.
+  # With zero replicas, the API's AlertPublisher background service also stops polling.
+  # An incoming request can incur startup time while a new replica starts.
   template {
-    min_replicas = 0 # nobody uses it: turn it off, so it costs nothing
-    max_replicas = 1 # never more than one copy
+    min_replicas = 0 # Allow scale-down to zero when idle.
+    max_replicas = 1 # Cap this revision at one running copy.
 
     container {
+      # Terraform combines two variables and the component suffix "-api".
+      # With the defaults: ghcr.io/danielpinedasalazar/rigpulse-api:v0.3
       name   = "api"
-      image  = "${var.image_prefix}-api:${var.image_tag}" # ...rigpulse-api:v0.3
-      cpu    = 0.25                                       # a quarter of a processor
-      memory = "0.5Gi"                                    # half a GB
+      image  = "${var.image_prefix}-api:${var.image_tag}"
+      cpu    = 0.25    # One quarter of a virtual CPU.
+      memory = "0.5Gi" # Half a gibibyte, or 512 MiB.
 
-      # secret_name = take the value from the secret above.
+      # --------------------------------------------------------
+      # STEP 4: Supply configuration to the running C# application.
+      # --------------------------------------------------------
+
+      # .NET translates double underscores into nested configuration keys.
+      # ConnectionStrings__Db -> ConnectionStrings:Db -> GetConnectionString("Db").
+      # RigPulse.Api/Program.cs passes this value to the PostgreSQL provider.
       env {
-        name        = "ConnectionStrings__Db"
-        secret_name = "db-connection"
+        name        = "ConnectionStrings__Db" # Environment variable visible to .NET.
+        secret_name = "db-connection"         # Retrieve the app secret defined above.
       }
 
-      # value = a normal text, not secret.
+      # This setting is ordinary text, so it uses value instead of a secret lookup.
+      # AskEndpoints.cs checks config["AI:Provider"] before asking Ollama for a response.
+      # POST /api/ask returns a demo message. The report still returns the C# statistics.
       env {
         name  = "AI__Provider"
         value = "None"
       }
     }
   }
-  # Wait until the environment is in standard mode.
+
+  # The template refers to the environment ID but uses no result from the PATCH action.
+  # depends_on explicitly tells Terraform to finish that action before creating this app.
   depends_on = [azapi_resource_action.standard_mode]
 }
 
-# ---------- The dashboard ----------
+# ============================================================
+# APP 2: SERVE THE REACT DASHBOARD THROUGH NGINX
+# ============================================================
+
+# Both apps share an environment. Each receives its own ingress hostname.
+# They can both listen on internal port 8080 because they run separately.
 resource "azurerm_container_app" "web" {
-  name                         = "${var.prefix}-web"
+  name                         = "${var.prefix}-web" # Example: rigpulse-web.
   resource_group_name          = azurerm_resource_group.main.name
   container_app_environment_id = azurerm_container_app_environment.main.id
   workload_profile_name        = "Consumption"
   revision_mode                = "Single"
 
+  # ------------------------------------------------------------
+  # STEP 1: Publish the browser-facing hostname.
+  # ------------------------------------------------------------
+
+  # outputs.tf reads this ingress address to produce web_url.
+  # nginx serves the built React files and forwards /api/ and /hubs/ requests.
   ingress {
-    external_enabled = true
-    target_port      = 8080 # nginx listens here
+    external_enabled = true # The browser can reach the dashboard over the internet.
+    target_port      = 8080 # Matches listen 8080 in web/nginx/default.conf.template.
 
     traffic_weight {
-      latest_revision = true
-      percentage      = 100
+      latest_revision = true # Choose the latest deployed web revision.
+      percentage      = 100  # Send it all dashboard traffic.
     }
   }
 
+  # ------------------------------------------------------------
+  # STEP 2: Run the nginx image and tell it where to find the API.
+  # ------------------------------------------------------------
+
   template {
-    min_replicas = 0
-    max_replicas = 1
+    min_replicas = 0 # Permit idle shutdown independently of the API.
+    max_replicas = 1 # At most one replica of this web revision.
 
     container {
       name   = "web"
-      image  = "${var.image_prefix}-web:${var.image_tag}"
+      image  = "${var.image_prefix}-web:${var.image_tag}" # Published from web/Dockerfile.
       cpu    = 0.25
       memory = "0.5Gi"
 
-      # fqdn = the API's address, which Azure chooses.
-      # ingress[0] = the first (and only) ingress of the API.
+      # api selects the OTHER Container App, the ASP.NET service defined above.
+      # ingress[0] takes its first ingress entry. .fqdn reads its assigned hostname.
+      # Terraform infers a dependency on the API from this reference.
+      #
+      # Example request path:
+      # React fetch('/api/equipment') -> nginx -> https://<api-host>/api/equipment
+      # At startup nginx substitutes API_URL into its template. React uses relative URLs.
       env {
         name  = "API_URL"
         value = "https://${azurerm_container_app.api.ingress[0].fqdn}"

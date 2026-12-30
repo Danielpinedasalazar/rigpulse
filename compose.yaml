@@ -1,63 +1,197 @@
-services:                      # the list of boxes to start
-  db:                          # our name for this box (db = database)
-    image: postgres:17         # what to put in it: PostgreSQL version 17, ready-made
-    environment:               # settings given to the box when it is created
-      POSTGRES_USER: rigpulse            # username to create
-      POSTGRES_PASSWORD: rigpulse_dev    # password (only for your Mac, never a real one)
-      POSTGRES_DB: rigpulse              # name of the database to create
-    ports:
-      - "5432:5432"            # door on your Mac : door inside the box
-    volumes:
-      - pgdata:/var/lib/postgresql/data  # keep the data here, so it survives restarts
-    healthcheck:               # how Docker checks the database is ready
-      test: ["CMD-SHELL", "pg_isready -U rigpulse"]   # ask: "are you ready?"
-      interval: 5s             # ask every 5 seconds
-      retries: 10              # give up after 10 failed tries
-  
-  api:                                   # the API box
-    build:                               # build the image ourselves, from a recipe
-      context: .                         # the folder sent to Docker: the whole repo
-      dockerfile: src/RigPulse.Api/Dockerfile   # which recipe to use
-    ports:
-      - "8080:8080"                      # your Mac's door 8080 : the API's door 8080
-    environment:                         # settings, same as appsettings, written with "__"
-      ASPNETCORE_ENVIRONMENT: Development              # so /scalar exists (it is dev only)
-      ConnectionStrings__Db: Host=db;Port=5432;Database=rigpulse;Username=rigpulse;Password=rigpulse_dev
-      Database__MigrateOnStartup: "true"               # create the tables on start
-      AI__Ollama__Endpoint: http://host.docker.internal:11434   # Ollama runs on the Mac, outside Docker
-    depends_on:
-      db:
-        condition: service_healthy       # wait until the database says "ready"
+# ============================================================
+# LOCAL RIGPULSE STACK: HOW THE FIVE SERVICES COMMUNICATE
+# ============================================================
+#
+# Compose uses YAML indentation to show which settings belong to each service.
+# services is a mapping. Its keys (db, api, simulator, analyzer, web) also act
+# as hostnames on the default network Compose creates for this project.
+#
+# Follow a measurement through the running system:
+#   simulator -> api:8080 -> db:5432                 Save a batch in PostgreSQL.
+#   analyzer  -> db:5432                             Read samples and save alerts.
+#   api       -> db:5432                             AlertPublisher polls for new alerts.
+#   browser   -> localhost:3000 -> web -> api:8080   HTTP requests and SignalR events.
+#
+# localhost always means the machine or container making the connection.
+# From inside simulator, localhost would refer to simulator itself.
+# From the browser on your Mac, localhost refers to your Mac.
 
-  simulator:                             # the fake machines box
-    build:
-      context: .
-      dockerfile: src/RigPulse.Simulator/Dockerfile
+services:
+  # ============================================================
+  # SERVICE 1: POSTGRESQL DATABASE
+  # ============================================================
+
+  db:
+    # image selects an existing image and tag. No project Dockerfile is needed here.
+    image: postgres:17 # PostgreSQL major version 17, matching infra/database.tf.
+
+    # ----------------------------------------------------------
+    # STEP 1: Initialize PostgreSQL when the data directory is empty.
+    # ----------------------------------------------------------
+
+    # The PostgreSQL image reads these settings on first initialization.
+    # Changing these values alone does not update accounts in an existing pgdata volume.
+    # The password is a local development value. Azure generates a separate password.
     environment:
-      Api__BaseUrl: http://api:8080      # the API, by its service name (not localhost)
-    depends_on:
-      - api                              # start after the API box has started
-  
-  analyzer:                              # the spike finder
+      POSTGRES_USER: rigpulse         # Initial PostgreSQL login role.
+      POSTGRES_PASSWORD: rigpulse_dev # Password used in the two connection strings below.
+      POSTGRES_DB: rigpulse           # Database where EF Core creates the application tables.
+
+    # ----------------------------------------------------------
+    # STEP 2: Publish the database port and preserve its data.
+    # ----------------------------------------------------------
+
+    # Port mapping syntax: "HOST_PORT:CONTAINER_PORT".
+    # Tools on your Mac can use localhost:5432. Other services connect to db:5432.
+    # There is no host IP restriction in this mapping. "localhost" is one way to connect.
+    ports:
+      - "5432:5432"
+
+    # Left side = named volume declared at the bottom of this file.
+    # Right side = PostgreSQL 17's data directory inside this container.
+    # Replacing the container can reuse the existing data through the same named volume.
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+    # ----------------------------------------------------------
+    # STEP 3: Check whether PostgreSQL is accepting connections.
+    # ----------------------------------------------------------
+
+    # CMD-SHELL executes the command in the database container's shell.
+    # pg_isready checks server readiness. -U supplies the PostgreSQL role name.
+    # This check does not confirm that EF Core has created Runs, Readings or Alerts.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rigpulse"]
+      interval: 5s # Time between successive health checks.
+      retries: 10  # Ten consecutive failures mark the service unhealthy. Checks continue.
+
+  # ============================================================
+  # SERVICE 2: ASP.NET CORE API AND SIGNALR HUB
+  # ============================================================
+
+  api:
+    # build tells Compose how to produce an image from the local source tree.
+    # The build context determines what COPY can read. The Dockerfile selects the project.
     build:
-      context: .
-      dockerfile: src/RigPulse.Analyzer/Dockerfile
+      context: .                              # Repository root, including shared C# projects.
+      dockerfile: src/RigPulse.Api/Dockerfile # Publish RigPulse.Api into the ASP.NET runtime.
+
+    # Example from your Mac: http://localhost:8080/api/equipment
+    # Example from another service: http://api:8080/api/equipment
+    ports:
+      - "8080:8080"
+
+    # .NET interprets __ as a separator between nested configuration keys.
+    # The container receives these values at runtime, after the image has been built.
     environment:
-      # "localhost" would be the container itself, so we point to the db service
+      # Program.cs enables OpenAPI and Scalar when IsDevelopment() is true.
+      ASPNETCORE_ENVIRONMENT: Development
+
+      # ConnectionStrings__Db -> ConnectionStrings:Db -> GetConnectionString("Db").
+      # Host=db is the Compose service name. Database=rigpulse is the database inside it.
+      # The login and password must agree with the credentials stored by PostgreSQL.
       ConnectionStrings__Db: Host=db;Port=5432;Database=rigpulse;Username=rigpulse;Password=rigpulse_dev
+
+      # Program.cs converts the string "true" to a bool and calls db.Database.Migrate().
+      # EF applies pending migrations, including the initial tables and equipment seed data.
+      Database__MigrateOnStartup: "true"
+
+      # Ollama runs separately on the host in this setup.
+      # Docker Desktop provides host.docker.internal to reach the host from the container.
+      # AI:Ollama:Endpoint is read when the API configures its chat client.
+      AI__Ollama__Endpoint: http://host.docker.internal:11434
+
+    # The long form of depends_on waits for the db health check to succeed.
+    # The API can then begin its own startup work, including migrations.
     depends_on:
       db:
-        condition: service_healthy       # it only talks to the database, not to the API
-  
-  web:                                   # the dashboard box
+        condition: service_healthy
+
+  # ============================================================
+  # SERVICE 3: GENERATE SYNTHETIC SENSOR READINGS
+  # ============================================================
+
+  simulator:
     build:
-      context: ./web                     # only the web folder is sent to Docker
-    ports:
-      - "3000:8080"                      # your Mac's door 3000 : nginx's door 8080
+      context: .                                    # Include RigPulse.Core for SensorModel.
+      dockerfile: src/RigPulse.Simulator/Dockerfile # Build the background worker.
+
+    # Api__BaseUrl -> Api:BaseUrl -> ApiOptions.BaseUrl -> HttpClient.BaseAddress.
+    # RigPulseApiClient combines this address with the paths used by its methods:
+    #   POST /api/runs      Create a session and receive its Run.Id.
+    #   POST /api/readings  Submit samples carrying that Run.Id.
     environment:
-      API_URL: http://api:8080           # "api" = the service name above
+      Api__BaseUrl: http://api:8080
+
+    # The short list form waits for the API container to start.
+    # The API may still be applying migrations or opening its HTTP listener.
+    # StartRunAsync handles HTTP failures with up to ten attempts and three-second delays.
     depends_on:
       - api
 
-volumes:                       # storage boxes that Docker looks after
-  pgdata:                      # the one used above
+  # ============================================================
+  # SERVICE 4: DETECT SPIKES AND WRITE ALERTS
+  # ============================================================
+
+  analyzer:
+    build:
+      context: .                                   # Include the shared Core and Data projects.
+      dockerfile: src/RigPulse.Analyzer/Dockerfile # Publish the ML.NET analysis worker.
+
+    # This worker needs the same PostgreSQL database as the API.
+    # It queries active Runs, reads their latest Readings and inserts new Alerts directly.
+    # It has no HTTP listener, so it needs no published host port.
+    environment:
+      ConnectionStrings__Db: Host=db;Port=5432;Database=rigpulse;Username=rigpulse;Password=rigpulse_dev
+
+    # Both analyzer and api can start as soon as PostgreSQL is healthy.
+    # On a new volume, the first scan can run before the API finishes creating the tables.
+    # The recurring worker logs a failed pass and tries again at the next timer tick.
+    depends_on:
+      db:
+        condition: service_healthy
+
+    # Compose supplies no --once argument. The worker uses its default 60-second timer.
+    # In Azure, jobs.tf passes --once and schedules a separate execution every ten minutes.
+
+  # ============================================================
+  # SERVICE 5: SERVE THE REACT DASHBOARD THROUGH NGINX
+  # ============================================================
+
+  web:
+    # Docker looks for Dockerfile at the root of this smaller context, so it uses
+    # web/Dockerfile. Its COPY commands can read web/package.json and web/src/.
+    build:
+      context: ./web
+
+    # Open http://localhost:3000 on your Mac. Docker forwards it to nginx on port 8080.
+    # The API and nginx can both listen on 8080 inside their separate containers.
+    # Their published host ports differ, which avoids a conflict on the Mac.
+    ports:
+      - "3000:8080"
+
+    # nginx substitutes API_URL into web/nginx/default.conf.template at startup.
+    # The browser requests a relative path, so it never needs to resolve the name "api".
+    #
+    # Example: GET http://localhost:3000/api/equipment
+    #   1. Docker forwards the request to the web container on port 8080.
+    #   2. nginx matches /api/ and forwards it to http://api:8080/api/equipment.
+    #   3. ASP.NET returns JSON. nginx relays it to the browser.
+    # The /hubs/ location also supports the WebSocket upgrade used by SignalR.
+    environment:
+      API_URL: http://api:8080
+
+    # Start nginx after the API container starts. No API health check is declared.
+    depends_on:
+      - api
+
+# ============================================================
+# STORAGE: DECLARE THE NAMED VOLUME USED BY THE DB SERVICE
+# ============================================================
+
+# This top-level volumes block declares storage for the Compose project.
+# The volumes list inside db above mounts that storage at a particular path.
+# A normal docker compose down preserves this volume. Adding -v removes it
+# along with the local database files, including stored readings and alerts.
+volumes:
+  pgdata:
