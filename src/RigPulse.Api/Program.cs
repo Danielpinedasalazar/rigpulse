@@ -11,6 +11,8 @@ using Microsoft.Extensions.AI;             // Chat client registration and funct
 using OllamaSharp;                         // OllamaApiClient communicates with the model server.
 using RigPulse.Api.Ai;                     // Ollama settings and the tools available to the model.
 using Microsoft.AspNetCore.RateLimiting;   // Fixed-window request limits.
+using Azure.Monitor.OpenTelemetry.AspNetCore; // UseAzureMonitor sends the data to Azure.
+using OpenTelemetry.Trace;                    // AddSource chooses which spans to collect.
 
 // API entry point.
 // Top-level statements run in order at startup.
@@ -66,6 +68,7 @@ var ollama = builder.Configuration.GetSection("AI:Ollama").Get<OllamaOptions>()
 builder.Services
     .AddChatClient(new OllamaApiClient(new Uri(ollama.Endpoint), ollama.Model))
     .UseFunctionInvocation()
+    .UseOpenTelemetry()   // Creates a span for each call to the AI model.
     .UseLogging();
 
 // A request gets a RigPulseTools instance using its scoped database context.
@@ -88,6 +91,21 @@ builder.Services.AddRateLimiter(o =>
         w.Window = TimeSpan.FromMinutes(1);   // Reset the allowance each minute.
     });
 });
+
+// Only Azure has this connection string. On your Mac it's empty, so this block
+// is skipped. Without the if, the API would crash at startup on your Mac.
+if (!string.IsNullOrEmpty(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
+{
+    builder.Services.AddOpenTelemetry()
+        // Collects every HTTP request and sends it to Application Insights.
+        // It finds the connection string by itself, using that same name.
+        .UseAzureMonitor()
+
+        // A source is a library that creates spans. We ask for two more:
+        .WithTracing(t => t
+            .AddSource("Npgsql")                                  // Database queries.
+            .AddSource("Experimental.Microsoft.Extensions.AI"));  // AI calls.
+}
 
 // ------------------------------------------------------------
 // STEP 5: Build the application and optionally migrate the database.

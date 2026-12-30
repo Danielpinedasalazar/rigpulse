@@ -64,6 +64,14 @@ resource "azurerm_container_app_job" "analyzer" {
         name        = "ConnectionStrings__Db" # Read by GetConnectionString("Db").
         secret_name = "db-connection"         # Resolves the job's secret above.
       }
+
+      # The job runs every 10 minutes, and 10 minutes = 600 readings per machine.
+      # 900 covers them all, plus some extra in case a run starts late.
+      # Your Mac keeps using 300, because there it runs every minute.
+      env {
+        name  = "Analyzer__WindowSize"
+        value = "900"
+      }
     }
   }
 

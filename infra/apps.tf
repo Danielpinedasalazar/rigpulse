@@ -45,6 +45,13 @@ resource "azurerm_container_app" "api" {
     value = local.db_connection
   }
 
+  # Tells the API where to send its data. Terraform reads it from the
+  # Application Insights resource, so you never copy it by hand.
+  secret {
+    name  = "appinsights-connection"
+    value = azurerm_application_insights.main.connection_string
+  }
+
   # ------------------------------------------------------------
   # STEP 2: Route incoming HTTP requests to the API process.
   # ------------------------------------------------------------
@@ -100,6 +107,12 @@ resource "azurerm_container_app" "api" {
       env {
         name  = "AI__Provider"
         value = "None"
+      }
+
+      # Program.cs looks for this exact name.
+      env {
+        name        = "APPLICATIONINSIGHTS_CONNECTION_STRING"
+        secret_name = "appinsights-connection"
       }
     }
   }
