@@ -1,11 +1,11 @@
 # The name you see in the "Actions" tab on GitHub.
 name: CI
 
-# When to run: on a push to main, and on every pull request.
+# When to run: on every pull request, or when another workflow calls it.
+# deploy.yml calls it on every push to main, so the tests don't run twice.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 # This workflow can only read the code, not change the repo.
 permissions:

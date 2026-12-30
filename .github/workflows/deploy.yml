@@ -1,0 +1,86 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    # If a push only changes docs, there is nothing to deploy.
+    paths-ignore: ["docs/**", "**.md"]
+
+# Only one deploy at a time. A second push waits for the first one.
+concurrency: deploy
+
+permissions:
+  contents: read
+
+# Values that every job below can use.
+env:
+  IMAGE: ghcr.io/danielpinedasalazar/rigpulse
+  # github.sha = the id of the commit. Each deploy gets its own tag,
+  # so you always know which code is running.
+  TAG: ${{ github.sha }}
+
+jobs:
+  # Runs your ci.yml first.
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    # needs = wait for this job, and stop if it failed.
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # Allows uploading images.
+
+    # matrix = run this same job once per item, at the same time.
+    # Without it, we would copy the steps four times.
+    strategy:
+      matrix:
+        include:
+          - app: api
+            context: .
+            file: src/RigPulse.Api/Dockerfile
+          - app: analyzer
+            context: .
+            file: src/RigPulse.Analyzer/Dockerfile
+          - app: simulator
+            context: .
+            file: src/RigPulse.Simulator/Dockerfile
+          - app: web
+            context: web
+            file: web/Dockerfile
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The same "docker login" you did on your Mac.
+      # GitHub creates GITHUB_TOKEN by itself and it expires after the job.
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ${{ matrix.app }} is "api" in one copy of the job, "web" in another...
+      - run: docker build -f ${{ matrix.file }} -t $IMAGE-${{ matrix.app }}:$TAG ${{ matrix.context }}
+      - run: docker push $IMAGE-${{ matrix.app }}:$TAG
+
+  deploy:
+    needs: images # Waits for all four images.
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # Lets the job ask GitHub for the proof that Azure checks.
+
+    steps:
+      # Enters Azure with the identity you made. There is no password here.
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # Tells each app and job to use its new image.
+      - run: az containerapp update -n rigpulse-api -g rigpulse-rg --image $IMAGE-api:$TAG
+      - run: az containerapp update -n rigpulse-web -g rigpulse-rg --image $IMAGE-web:$TAG
+      - run: az containerapp job update -n rigpulse-analyzer -g rigpulse-rg --image $IMAGE-analyzer:$TAG
+      - run: az containerapp job update -n rigpulse-simulator -g rigpulse-rg --image $IMAGE-simulator:$TAG

@@ -107,6 +107,12 @@ resource "azurerm_container_app" "api" {
   # The template refers to the environment ID but uses no result from the PATCH action.
   # depends_on explicitly tells Terraform to finish that action before creating this app.
   depends_on = [azapi_resource_action.standard_mode]
+
+  # GitHub Actions changes the image on every deploy.
+  # Terraform must not change it back.
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
+  }
 }
 
 # ============================================================
@@ -164,5 +170,10 @@ resource "azurerm_container_app" "web" {
         value = "https://${azurerm_container_app.api.ingress[0].fqdn}"
       }
     }
+  }
+  # GitHub Actions changes the image on every deploy.
+  # Terraform must not change it back.
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
   }
 }

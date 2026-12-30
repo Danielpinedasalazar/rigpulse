@@ -69,6 +69,12 @@ resource "azurerm_container_app_job" "analyzer" {
 
   # Wait for AzAPI to update the environment mode before creating this job.
   depends_on = [azapi_resource_action.standard_mode]
+
+  # GitHub Actions changes the image on every deploy.
+  # Terraform must not change it back.
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
+  }
 }
 
 # IMPORTANT: the schedule controls when the analyzer starts.
@@ -123,5 +129,10 @@ resource "azurerm_container_app_job" "simulator" {
         value = "https://${azurerm_container_app.api.ingress[0].fqdn}"
       }
     }
+  }
+  # GitHub Actions changes the image on every deploy.
+  # Terraform must not change it back.
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
   }
 }
