@@ -41,3 +41,13 @@ output "db_password" {
 output "web_url" {
   value = "https://${azurerm_container_app.web.ingress[0].fqdn}"
 }
+
+# Which account GitHub will use. It's an id, not a password.
+output "github_client_id" {
+  value = azurerm_user_assigned_identity.github.client_id
+}
+
+# Which organization (your school's directory) the account belongs to.
+output "tenant_id" {
+  value = azurerm_user_assigned_identity.github.tenant_id
+}

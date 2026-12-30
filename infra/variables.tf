@@ -71,3 +71,11 @@ variable "image_tag" {
   type        = string
   default     = "v0.3" # Image release label, independent of the Terraform provider versions.
 }
+
+# The numbers are the permanent GitHub ids of your account and your repo.
+# If someone reuses your repo name one day, their ids won't match.
+variable "github_subject" {
+  description = "How GitHub identifies this repo when it asks Azure for access"
+  type        = string
+  default     = "repo:Danielpinedasalazar@117451826/rigpulse@1494423790"
+}
