@@ -114,6 +114,15 @@ resource "azurerm_container_app" "api" {
         name        = "APPLICATIONINSIGHTS_CONNECTION_STRING"
         secret_name = "appinsights-connection"
       }
+
+      # Azure calls this address again and again.
+      # If it fails several times in a row, Azure restarts the container.
+      liveness_probe {
+        transport     = "HTTP"
+        port          = 8080
+        path          = "/alive"
+        initial_delay = 30 # Seconds to wait first, so the API has time to start.
+      }
     }
   }
 

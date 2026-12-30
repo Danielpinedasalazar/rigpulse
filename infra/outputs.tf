@@ -51,3 +51,8 @@ output "github_client_id" {
 output "tenant_id" {
   value = azurerm_user_assigned_identity.github.tenant_id
 }
+
+# The API's own address. We need it because nginx only forwards /api and /hubs.
+output "api_url" {
+  value = "https://${azurerm_container_app.api.ingress[0].fqdn}"
+}
