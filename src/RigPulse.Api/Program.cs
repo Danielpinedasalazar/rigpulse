@@ -13,6 +13,7 @@ using RigPulse.Api.Ai;                     // Ollama settings and the tools avai
 using Microsoft.AspNetCore.RateLimiting;   // Fixed-window request limits.
 using Azure.Monitor.OpenTelemetry.AspNetCore; // UseAzureMonitor sends the data to Azure.
 using OpenTelemetry.Trace;                    // AddSource chooses which spans to collect.
+using Microsoft.AspNetCore.Diagnostics.HealthChecks; // HealthCheckOptions.
 
 // API entry point.
 // Top-level statements run in order at startup.
@@ -107,6 +108,17 @@ if (!string.IsNullOrEmpty(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_
             .AddSource("Experimental.Microsoft.Extensions.AI"));  // AI calls.
 }
 
+// Checks the DTO rules before each endpoint runs. If one fails, it answers 400.
+builder.Services.AddValidation();
+
+// Sends errors as JSON with a title, a status and a traceId.
+// You can search that traceId in Application Insights.
+builder.Services.AddProblemDetails();
+
+// Adds a check that tries to connect to PostgreSQL.
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<RigPulseDbContext>();
+
 // ------------------------------------------------------------
 // STEP 5: Build the application and optionally migrate the database.
 // ------------------------------------------------------------
@@ -137,6 +149,16 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();              // Expose the machine-readable route descriptions.
     app.MapScalarApiReference();   // Display the interactive browser for those routes.
 }
+
+// If an endpoint crashes, answer a clean 500 without showing internal details.
+app.UseExceptionHandler();
+
+// Runs all the checks, so it answers 503 if the database is down.
+app.MapHealthChecks("/health");
+
+// Predicate chooses which checks to run. _ => false means none,
+// so it only proves that the API itself can answer.
+app.MapHealthChecks("/alive", new HealthCheckOptions { Predicate = _ => false });
 
 // These extension methods register route handlers.
 // Their lambdas run later when an HTTP request matches the method and path.

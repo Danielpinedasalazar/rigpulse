@@ -1,6 +1,9 @@
+using System.ComponentModel.DataAnnotations; // Required, StringLength and Range.
+
 namespace RigPulse.Core.Dtos;
 
 // The JSON question field becomes this string.
-// The endpoint checks for blank or oversized input before it creates a user message for the
 // chat model.
-public record AskRequest(string Question);  // Example JSON: {"question":"How many alerts?"}
+// The [ ] are attributes: rules attached to a property.
+// Required rejects missing, empty or blank text. StringLength sets the maximum.
+public record AskRequest([Required, StringLength(500)] string Question);

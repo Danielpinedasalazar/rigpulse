@@ -26,14 +26,6 @@ public static class AskEndpoints
             IConfiguration config,    // Reads settings: appsettings.json or environment variables.
             CancellationToken ct) =>  // Signals when the HTTP request is cancelled.
         {
-            // IsNullOrWhiteSpace checks for null, empty or whitespace-only text.
-            // || means OR: if either condition is true, reject the question.
-            // If the first condition is true, Length is not evaluated.
-            if (string.IsNullOrWhiteSpace(request.Question) || request.Question.Length > 500)
-            {
-                return Results.BadRequest("The question must have between 1 and 500 characters.");
-            }
-
             // In Azure we set AI:Provider to "None", because there is no Ollama there.
             // On your Mac the setting doesn't exist (null), so this is skipped.
             if (config["AI:Provider"] == "None")
