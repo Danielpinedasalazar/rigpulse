@@ -4,6 +4,7 @@ using RigPulse.Core.Dtos;               // AskRequest and AskResponse.
 using RigPulse.Core.Kpis;               // RunKpis: statistical summary of a drilling run.
 using Microsoft.EntityFrameworkCore;    // Async database queries: AnyAsync, ToListAsync.
 using RigPulse.Data;                    // RigPulseDbContext: access to the database.
+using System.ClientModel;               // ClientResultException: errors from the Azure model.
 
 namespace RigPulse.Api.Endpoints;
 
@@ -131,11 +132,10 @@ public static class AskEndpoints
                 return Results.Problem("The model took too long.", statusCode: 504);
             }
 
-            // Handles HTTP communication errors with the AI provider.
-            // 503 = Service Unavailable.
-            catch (HttpRequestException)
+            // Ollama and Azure throw different errors when they fail. "or" catches both.
+            catch (Exception ex) when (ex is HttpRequestException or ClientResultException)
             {
-                return Results.Problem("Cannot reach the AI model. Is Ollama running?", statusCode: 503);
+                return Results.Problem("Cannot reach the AI model.", statusCode: 503);
             }
         })
 
@@ -326,10 +326,10 @@ public static class AskEndpoints
                 return Results.Problem("The model took too long.", statusCode: 504);
             }
 
-            // Returns HTTP 503 if communication with the AI provider fails.
-            catch (HttpRequestException)
+            // Ollama and Azure throw different errors when they fail. "or" catches both.
+            catch (Exception ex) when (ex is HttpRequestException or ClientResultException)
             {
-                return Results.Problem("Cannot reach the AI model. Is Ollama running?", statusCode: 503);
+                return Results.Problem("Cannot reach the AI model.", statusCode: 503);
             }
         })
 

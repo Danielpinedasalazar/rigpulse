@@ -14,6 +14,10 @@ using Microsoft.AspNetCore.RateLimiting;   // Fixed-window request limits.
 using Azure.Monitor.OpenTelemetry.AspNetCore; // UseAzureMonitor sends the data to Azure.
 using OpenTelemetry.Trace;                    // AddSource chooses which spans to collect.
 using Microsoft.AspNetCore.Diagnostics.HealthChecks; // HealthCheckOptions.
+using System.ClientModel.Primitives;       // BearerTokenPolicy adds the token to each request.
+using Azure.Identity;                      // Gets tokens with your Azure identity.
+using OpenAI;                              // OpenAIClientOptions.
+using OpenAI.Chat;                         // ChatClient talks to the model.
 
 // API entry point.
 // Top-level statements run in order at startup.
@@ -56,18 +60,42 @@ builder.Services.AddHostedService<AlertPublisher>();
 // STEP 3: Configure the model client and its callable tools.
 // ------------------------------------------------------------
 
-// Bind the nested AI settings to an options object.
-// If binding returns null, ?? constructs the defaults.
-// These settings identify a server and model.
-var ollama = builder.Configuration.GetSection("AI:Ollama").Get<OllamaOptions>()
-    ?? new OllamaOptions();
+// Only declared here. The if below decides which client goes inside.
+IChatClient model;
 
-// Register an IChatClient backed by Ollama.
-// Function invocation lets the client execute tools offered by a request and feed their
-// results back into the conversation.
-// Logging wraps the client.
+if (builder.Configuration["AI:Provider"] == "Azure")
+{
+    var azure = builder.Configuration.GetSection("AI:Azure").Get<AzureAiOptions>()
+        ?? new AzureAiOptions();
+
+    // The API's identity, the one from ai.tf. This only works inside Azure.
+    var identity = new ManagedIdentityCredential(
+        ManagedIdentityId.FromUserAssignedClientId(azure.ClientId));
+
+    // Gets a temporary token with that identity and adds it to every request.
+    // It also asks for a new one before it expires. The address says what it's for.
+    var login = new BearerTokenPolicy(identity, "https://cognitiveservices.azure.com/.default");
+
+    // The library marks this constructor as "may change", and that stops the build.
+    // pragma says "I know, continue", only for these lines.
+#pragma warning disable OPENAI001
+    model = new ChatClient(azure.Deployment, login,
+        new OpenAIClientOptions { Endpoint = new Uri(azure.Endpoint) })
+        .AsIChatClient();   // Converts OpenAI's client into the shared interface.
+#pragma warning restore OPENAI001
+}
+else
+{
+    // Your Mac: the same Ollama client as before.
+    var ollama = builder.Configuration.GetSection("AI:Ollama").Get<OllamaOptions>()
+        ?? new OllamaOptions();
+
+    model = new OllamaApiClient(new Uri(ollama.Endpoint), ollama.Model);
+}
+
+// From here on, nobody needs to know which model was chosen.
 builder.Services
-    .AddChatClient(new OllamaApiClient(new Uri(ollama.Endpoint), ollama.Model))
+    .AddChatClient(model)
     .UseFunctionInvocation()
     .UseOpenTelemetry()   // Creates a span for each call to the AI model.
     .UseLogging();
