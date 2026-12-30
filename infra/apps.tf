@@ -34,6 +34,13 @@ resource "azurerm_container_app" "api" {
   workload_profile_name        = "Consumption"                             # Profile from container-apps.tf.
   revision_mode                = "Single"                                  # One active revision after rollout.
 
+  # Gives the API its own identity, the one from ai.tf.
+  # The code uses it to get a token for the model.
+  identity {
+    type         = "UserAssigned" # We created it ourselves, separately from the app.
+    identity_ids = [azurerm_user_assigned_identity.api.id]
+  }
+
   # ------------------------------------------------------------
   # STEP 1: Store the connection string under an app secret name.
   # ------------------------------------------------------------
@@ -101,12 +108,29 @@ resource "azurerm_container_app" "api" {
         secret_name = "db-connection"         # Retrieve the app secret defined above.
       }
 
-      # This setting is ordinary text, so it uses value instead of a secret lookup.
-      # AskEndpoints.cs checks config["AI:Provider"] before asking Ollama for a response.
-      # POST /api/ask returns a demo message. The report still returns the C# statistics.
+      # Program.cs reads this to choose the model.
+      # To turn the AI off again, change it to "None" and apply.
       env {
         name  = "AI__Provider"
-        value = "None"
+        value = "Azure"
+      }
+
+      # The address of the AI account. The code adds the rest of each path.
+      env {
+        name  = "AI__Azure__Endpoint"
+        value = "https://${azurerm_cognitive_account.ai.custom_subdomain_name}.openai.azure.com/openai/v1/"
+      }
+
+      # The deployment name: "chat".
+      env {
+        name  = "AI__Azure__Deployment"
+        value = azurerm_cognitive_deployment.chat.name
+      }
+
+      # An app can have several identities, so we say which one to use.
+      env {
+        name  = "AI__Azure__ClientId"
+        value = azurerm_user_assigned_identity.api.client_id
       }
 
       # Program.cs looks for this exact name.
