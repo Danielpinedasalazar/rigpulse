@@ -79,3 +79,9 @@ variable "github_subject" {
   type        = string
   default     = "repo:Danielpinedasalazar@117451826/rigpulse@1494423790"
 }
+
+# No default, because your repo is public and your email shouldn't be in it.
+variable "alert_email" {
+  description = "Where Azure sends the budget warning"
+  type        = string
+}
